@@ -7,12 +7,15 @@ import {
     ERA3_BRAZIL_TOKEN_RATE_IDR,
     CURRENT_BRAZIL_RATES,
     DEC12_BRAZIL_BATCH_ENTRIES,
+    buildWindowsBundleLedgerRows,
+    computeGlobalInventory,
     computeLatestRestockRates,
     classifyOrderEra,
     computeOrderCost,
     buildEraBreakdown,
     reconcileFinanceSummaryWithOrders,
 } from "../src/app/eraCost.js";
+import { TURKEY_INVENTORY_LEDGER } from "../src/app/historicInventory.js";
 import { isOrderMarkedPrive, loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
 import { renderFinanceView } from "../src/app/views/finance.js";
 import { computePriceBreakdown } from "../src/app/views/home.js";
@@ -20,6 +23,7 @@ import {
     buildBalanceSyncPayloads,
     buildChannelTransferPayloads,
     renderBalanceSyncModalHtml,
+    renderLedgerView,
 } from "../src/app/views/ledger.js";
 
 describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
@@ -175,13 +179,59 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
                 txPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
             },
         });
-        expect(finHtml).toContain("Brazil Era (Current)");
-        expect(finHtml).toContain("Era 1 · Historic");
-        expect(finHtml).toContain("Era 2 · Historic");
-        expect(finHtml).toContain("Era 3 · Brazil (Current)");
+        expect(finHtml).toContain("Brazil Method (Current)");
+        expect(finHtml).toContain("Turkey Method");
+        expect(finHtml).toContain("Windows Bundle");
+        expect(finHtml).toContain("Brazil Method");
         expect(finHtml).toContain("Excel Inventory Archive");
         expect(finHtml).toContain("1.828.359");
         expect(EXCEL_INVENTORY_ARCHIVE.closingCashIdr).toBe(1828359);
+    });
+
+    it("aggregates global combined inventory across all active accounts and renders Turkey (178) & Windows Bundle historic ledger tabs", () => {
+        expect(TURKEY_INVENTORY_LEDGER.length).toBe(178);
+
+        const inv = computeGlobalInventory(
+            {
+                weightedRates: CURRENT_BRAZIL_RATES,
+                assetValuation: { brlCount: 24.12, minecoinsCount: 1330, tokensCount: 35 },
+                accountWallets: [
+                    { gamertag: "zwushstore", status: "ACTIVE", brl: 24.12, minecoins: 1330, tokens: 22, costumeTokens: 0 },
+                    { gamertag: "hsuwz", status: "ACTIVE", brl: 0, minecoins: 0, tokens: 0, costumeTokens: 1 },
+                    { gamertag: "XzFr0sT", status: "ACTIVE", brl: 0, minecoins: 0, tokens: 4, costumeTokens: 0 },
+                ],
+            },
+            [],
+            []
+        );
+        expect(inv.activeAccountsCount).toBe(3);
+        expect(inv.totalBrl).toBe(24.12);
+        expect(inv.totalMinecoins).toBe(1330);
+        expect(inv.totalTokens).toBe(35);
+        expect(inv.totalCostumeTokens).toBe(1);
+        expect(inv.totalValueIdr).toBe(inv.brlIdr + inv.minecoinsIdr + inv.tokensIdr);
+
+        const winRows = buildWindowsBundleLedgerRows([
+            { id: "ORD-W1", status: "SUCCESS", tokenCost: 11, totalNominal: 110000, itemName: "Hive+ Rank", gamertag: "Steve", createdAt: "2026-11-20T10:00:00+07:00" },
+        ]);
+        expect(winRows.length).toBe(2); // 1 order + 1 bundle restock summary
+
+        const turkeyHtml = renderLedgerView({
+            state: {
+                ledgerMethodTab: "TURKEY",
+                ledgerEntries: [],
+                ledgerPage: 1,
+                ledgerTypeFilter: "ALL",
+                ledgerSearch: "",
+                accounts: [],
+                orders: [],
+            },
+        });
+        expect(turkeyHtml).toContain("Global Combined Inventory");
+        expect(turkeyHtml).toContain("Turkey Method Excel (178)");
+        expect(turkeyHtml).toContain("Turkey Method Historic Log");
+        expect(turkeyHtml).toContain("DEPOSIT TRY");
+        expect(turkeyHtml).not.toMatch(/<select\b/i);
     });
 
     it("calculates BRL, Minecoin, and Token rates strictly from the latest restock batch (not older restocks)", () => {
@@ -278,7 +328,7 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
         expect(html).toContain("All (65)");
         expect(html).toContain("Showing 50 of 65 matching orders");
         expect(html).toContain("Load More (+15)");
-        expect(html).toContain("Era 3 · Brazil (Current)");
+        expect(html).toContain("Brazil Method");
         expect(html).toContain("Mark as Prive");
         expect(html).toContain("COGS");
         expect(classifyOrderEra(manyOrders[0]).id).toBe("ERA3");

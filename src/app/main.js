@@ -72,6 +72,7 @@ const state = {
     ledgerRates: null,
     ledgerAccountFilter: "ALL",
     ledgerTypeFilter: "ALL",
+    ledgerMethodTab: "BRAZIL",
     ledgerShowTryHistory: false,
     ledgerSearch: "",
     ledgerPage: 1,

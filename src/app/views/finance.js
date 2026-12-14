@@ -222,7 +222,7 @@ export function renderSalesPerformanceCard(ctx) {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <h3 style="margin:0;font-size:15.5px;font-weight:900;">Sales Performance</h3>
               <button type="button" data-toggle-brazil-era class="btn btn-sm btn-pill ${brazilOnly ? "btn-primary" : "btn-ghost"}" style="min-height:26px;padding:2px 10px;font-size:11.5px;border:1px solid var(--border-strong);">
-                ${brazilOnly ? "Brazil Era Only (Dec 12+) · Show All" : "All Eras · Filter Brazil Era Only"}
+                ${brazilOnly ? "Brazil Method Only (Dec 12+) · Show All" : "All Methods · Filter Brazil Method Only"}
               </button>
             </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${esc(perf.label)} &middot; Revenue vs Net Profit</div>
@@ -336,8 +336,8 @@ function renderEraBreakdownSection(summary) {
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
           <div>
-            <h3 style="margin:0;font-size:14.5px;font-weight:800;">Brazil Era (Current) &amp; Historic Era Records</h3>
-            <div style="font-size:12px;color:var(--text-muted);">Era 3 (Brazil BRL · QRIS) is active &middot; Era 1 &amp; Era 2 are historic records</div>
+            <h3 style="margin:0;font-size:14.5px;font-weight:800;">Brazil Method (Current) &amp; Historic Procurement Methods</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Brazil Method (BRL · QRIS) is active &middot; Windows Bundle &amp; Turkey Method are historic records</div>
           </div>
           ${
               hasEraData && allTime
@@ -707,7 +707,7 @@ export function renderFinanceView(ctx) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h2 style="margin:0;font-size:18px;font-weight:900;">Finance &amp; Analytics</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">HIVE orders auto-sync with 3-era cost basis &middot; manual sales are COIN only</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">HIVE orders auto-sync by procurement method &middot; manual sales are COIN only</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btn-refresh-finance" class="btn btn-sm btn-secondary btn-pill">

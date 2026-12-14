@@ -128,8 +128,8 @@ export const ERA3_START_MS = Date.parse("2026-12-12T00:00:00+07:00");
 export const ERA_DEFS = Object.freeze({
     ERA1: Object.freeze({
         id: "ERA1",
-        shortLabel: "Era 1 · Historic",
-        label: "Era 1 — Turkey Historic (Bank Rp → TRY → MC → Tok)",
+        shortLabel: "Turkey Method",
+        label: "Turkey Method (Bank Rp → TRY → MC → Tok)",
         periodLabel: "May 26 – Nov 12, 2026",
         badgeCls: "badge-muted",
         archived: true,
@@ -139,8 +139,8 @@ export const ERA_DEFS = Object.freeze({
     }),
     ERA2: Object.freeze({
         id: "ERA2",
-        shortLabel: "Era 2 · Historic",
-        label: "Era 2 — Windows Bundle Historic (Bank Card Rp Direct)",
+        shortLabel: "Windows Bundle",
+        label: "Windows Bundle (Bank Card Rp Direct)",
         periodLabel: "Nov 13 – Dec 11, 2026",
         badgeCls: "badge-muted",
         archived: true,
@@ -150,12 +150,12 @@ export const ERA_DEFS = Object.freeze({
     }),
     ERA3: Object.freeze({
         id: "ERA3",
-        shortLabel: "Era 3 · Brazil (Current)",
-        label: "Era 3 — Brazil BRL Current (Bank Rp → BRL → MC → Tok)",
+        shortLabel: "Brazil Method",
+        label: "Brazil Method (Bank Rp → BRL → MC → Tok)",
         periodLabel: "Dec 12, 2026 – Present",
         badgeCls: "badge-success",
         archived: false,
-        paymentNote: "Current Active Era · QRIS Only",
+        paymentNote: "Current Active Method · QRIS Only",
         unitTokenCostIdr: ERA3_BRAZIL_TOKEN_RATE_IDR,
         costRule: "Bank (Rp) → BRL → MC → Tokens · 130 BRL = Rp 330.893 (Rp 4.411/tok)",
     }),
@@ -549,12 +549,122 @@ function filterOrdersByRange(successOrders, range, nowMs) {
 
 function buildRangeLabel(range, nowMs, brazilEraOnly = false) {
     const p = toWibParts(nowMs);
-    const scope = brazilEraOnly ? "Brazil Era Only (Dec 12+)" : "All Time (All Eras)";
+    const scope = brazilEraOnly ? "Brazil Method Only (Dec 12+)" : "All Time (All Methods)";
     if (range === "day") return `Today (${p.ymd})`;
     if (range === "week") return "Last 7 Days";
     if (range === "month") return `Month (${p.ym})`;
     if (range === "year") return `Year (${p.year}) · ${scope}`;
     return scope;
+}
+
+/**
+ * Aggregates global combined inventory across all active GiftAccounts (BRL, Minecoins, Gift Tokens, Costume Tokens, and total IDR value).
+ */
+export function computeGlobalInventory(summary, accounts = [], ledgerEntries = []) {
+    const wallets = Array.isArray(summary?.accountWallets) ? summary.accountWallets : [];
+    const activeAccounts =
+        wallets.length > 0
+            ? wallets.filter((w) => w.status !== "RETIRED" && w.status !== "BANNED")
+            : (Array.isArray(accounts) ? accounts : []).filter((a) => a.status !== "RETIRED" && a.status !== "BANNED");
+
+    const rates =
+        Array.isArray(ledgerEntries) && ledgerEntries.length > 0
+            ? computeLatestRestockRates(ledgerEntries, summary?.weightedRates)
+            : resolveEffectiveRates(summary?.weightedRates);
+
+    const av = summary?.assetValuation;
+    const totalBrl =
+        av && Number.isFinite(Number(av.brlCount))
+            ? Math.round(Number(av.brlCount) * 100) / 100
+            : Math.round(activeAccounts.reduce((s, w) => s + (Number(w.brl) || 0), 0) * 100) / 100;
+    const totalMinecoins =
+        av && Number.isFinite(Number(av.minecoinsCount))
+            ? Math.round(Number(av.minecoinsCount))
+            : Math.round(activeAccounts.reduce((s, w) => s + (Number(w.minecoins) || 0), 0));
+    const totalTokens =
+        av && Number.isFinite(Number(av.tokensCount))
+            ? Math.round(Number(av.tokensCount))
+            : Math.round(activeAccounts.reduce((s, w) => s + (Number(w.tokens ?? w.tokenBalance) || 0), 0));
+    const totalCostumeTokens = Math.round(
+        activeAccounts.reduce((s, w) => s + (Number(w.costumeTokens) || 0), 0)
+    );
+
+    const brlIdr = Math.round(totalBrl * rates.brlRateIdr);
+    const minecoinsIdr = Math.round(totalMinecoins * rates.minecoinRateIdr);
+    const tokensIdr = Math.round(totalTokens * rates.tokenRateIdr);
+
+    return {
+        activeAccountsCount: activeAccounts.length,
+        totalBrl,
+        brlIdr,
+        totalMinecoins,
+        minecoinsIdr,
+        totalTokens,
+        tokensIdr,
+        totalCostumeTokens,
+        totalValueIdr: brlIdr + minecoinsIdr + tokensIdr,
+        rates,
+    };
+}
+
+/**
+ * Builds historic Windows Bundle (Nov 13 – Dec 11) ledger entries derived from fulfilled orders
+ * (Bank Card Rp direct: 49K/1,020 MC + 70K/1,720 MC = Rp 119.000 per 20-token account = Rp 5.950/tok).
+ */
+export function buildWindowsBundleLedgerRows(orders = []) {
+    const winOrders = (Array.isArray(orders) ? orders : [])
+        .filter((o) => o?.status === "SUCCESS" && classifyOrderEra(o).id === "ERA2")
+        .sort((a, b) => (parseTimestampMs(b.createdAt) || 0) - (parseTimestampMs(a.createdAt) || 0));
+
+    const totalTokens = winOrders.reduce((s, o) => s + Math.max(0, Number(o.tokenCost) || 0), 0);
+    const estAccounts = Math.ceil(totalTokens / 20);
+    const rows = winOrders.map((o) => {
+        const tok = Math.max(0, Number(o.tokenCost) || 0);
+        const cogs = Math.round(tok * ERA2_BUNDLE_TOKEN_RATE_IDR);
+        return {
+            id: `win-${o.id}`,
+            occurredAt: o.createdAt,
+            type: "HIVE_SALE",
+            description: `${o.itemName || "Hive Gift"} (${tok} tok · COGS Rp ${cogs.toLocaleString("id-ID")})`,
+            orderId: o.id,
+            recipient: o.gamertag || null,
+            accountName: o.fulfilledAccountGamertag || "Win Bundle Acct",
+            paymentChannel: "QRIS",
+            cashIn: Math.max(0, Math.round(Number(o.totalNominal) || 0)),
+            cashOut: cogs,
+            fxCurrency: null,
+            fxIn: 0,
+            fxOut: 0,
+            minecoinsIn: 0,
+            minecoinsOut: 0,
+            tokensIn: 0,
+            tokensOut: tok,
+        };
+    });
+
+    if (estAccounts > 0) {
+        rows.push({
+            id: "win-summary-bundles",
+            occurredAt: "2026-11-13T03:00:00.000Z",
+            type: "MINECOIN_BUY",
+            description: `Windows Bundle Restocks (~${estAccounts} accounts × Rp 119.000: 49K/1,020 MC + 70K/1,720 MC -> max 20 tok/acct)`,
+            orderId: null,
+            recipient: null,
+            accountName: `${estAccounts} Win Accounts`,
+            paymentChannel: "BANK",
+            cashIn: 0,
+            cashOut: estAccounts * 119000,
+            fxCurrency: null,
+            fxIn: 0,
+            fxOut: 0,
+            minecoinsIn: estAccounts * 2740,
+            minecoinsOut: estAccounts * 2635,
+            tokensIn: estAccounts * 20,
+            tokensOut: 0,
+        });
+    }
+
+    return rows;
 }
 
 /**

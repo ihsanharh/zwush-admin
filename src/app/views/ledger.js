@@ -16,10 +16,13 @@ import {
     wirePillGroup,
 } from "../components.js";
 import {
+    buildWindowsBundleLedgerRows,
+    computeGlobalInventory,
     computeLatestRestockRates,
     CURRENT_BRAZIL_RATES,
     DEC12_BRAZIL_BATCH_ENTRIES,
 } from "../eraCost.js";
+import { TURKEY_INVENTORY_LEDGER } from "../historicInventory.js";
 
 const AUTO_ORDER_TYPES = new Set(["HIVE_SALE", "REFUND_REVERSAL"]);
 
@@ -1147,7 +1150,7 @@ export async function loadLedgerData(ctx, options = {}) {
     return res;
 }
 
-function renderLedgerRowsHtml(entries) {
+function renderLedgerRowsHtml(entries, { readOnly = false } = {}) {
     if (!entries || entries.length === 0) {
         return `
           <tr>
@@ -1168,7 +1171,7 @@ function renderLedgerRowsHtml(entries) {
             const isTry = entry.fxCurrency === "TRY" && fxDiff !== 0;
             const isBrl = entry.fxCurrency === "BRL" && fxDiff !== 0;
             const typeMeta = ENTRY_TYPE_BADGE[entry.type] || { label: entry.type, cls: "badge-muted" };
-            const isAutoOrder = AUTO_ORDER_TYPES.has(entry.type) && Boolean(entry.orderId);
+            const isAutoOrder = readOnly || (AUTO_ORDER_TYPES.has(entry.type) && Boolean(entry.orderId));
 
             return `
               <tr>
@@ -1203,7 +1206,9 @@ function renderLedgerRowsHtml(entries) {
                 </td>
                 <td class="num-right">
                   ${
-                      isAutoOrder
+                      readOnly
+                          ? `<span style="font-size:11px;color:var(--text-muted);">Historic</span>`
+                          : isAutoOrder
                           ? `<span style="font-size:11px;color:var(--text-muted);">Auto</span>`
                           : `<button type="button" data-ledger-del="${esc(entry.id)}" class="btn btn-sm btn-danger" title="Delete manual entry">Del</button>`
                   }
@@ -1214,8 +1219,34 @@ function renderLedgerRowsHtml(entries) {
         .join("");
 }
 
+function filterAndPaginateHistoricRows(rows, state) {
+    const query = (state.ledgerSearch || "").trim().toLowerCase();
+    const typeFilter = state.ledgerTypeFilter || "ALL";
+    const allowedTypes = typeFilter === "ALL" ? null : new Set(typeFilter.split(","));
+    const filtered = rows.filter((entry) => {
+        if (allowedTypes && !allowedTypes.has(entry.type)) return false;
+        if (query) {
+            const hay = [entry.description, entry.orderId, entry.accountName, entry.recipient, entry.type]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase();
+            if (!hay.includes(query)) return false;
+        }
+        return true;
+    });
+    const limit = 25;
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(totalPages, Math.max(1, Number(state.ledgerPage) || 1));
+    const start = (page - 1) * limit;
+    return {
+        entries: filtered.slice(start, start + limit),
+        pagination: { page, limit, total, totalPages },
+    };
+}
+
 /**
- * Renders the Inventory & Cash Ledger view with dynamic filters, TRY toggle, Write-Off filter, and pagination.
+ * Renders the Inventory & Cash Ledger view with Global Combined Inventory, Method tabs (Brazil Live / Windows Bundle / Turkey Excel 178), and Quick Log.
  */
 export function renderLedgerView(ctx) {
     const { state } = ctx;
@@ -1225,16 +1256,37 @@ export function renderLedgerView(ctx) {
         "filter"
     );
     const rawRates = state.ledgerRates || state.financeSummary?.weightedRates;
-    const pagination = state.ledgerPagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
-    const entries = state.ledgerEntries || [];
-    const rates = computeLatestRestockRates(entries, rawRates);
+    const liveEntries = state.ledgerEntries || [];
+    const rates = computeLatestRestockRates(liveEntries, rawRates);
+    const globalInv = computeGlobalInventory(state.financeSummary, state.accounts, liveEntries);
+
+    const methodTab = state.ledgerMethodTab || "BRAZIL";
+    const winRows = buildWindowsBundleLedgerRows(state.orders || []);
+    const methodOptions = [
+        { value: "BRAZIL", label: `Brazil Method (Live · ${fmtNum(state.ledgerPagination?.total ?? liveEntries.length)})` },
+        { value: "WINDOWS", label: `Windows Bundle (${fmtNum(winRows.length)})` },
+        { value: "TURKEY", label: `Turkey Method Excel (${fmtNum(TURKEY_INVENTORY_LEDGER.length)})` },
+    ];
+
+    let entries = liveEntries;
+    let pagination = state.ledgerPagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
+    const isHistoric = methodTab === "WINDOWS" || methodTab === "TURKEY";
+    if (methodTab === "WINDOWS") {
+        const res = filterAndPaginateHistoricRows(winRows, state);
+        entries = res.entries;
+        pagination = res.pagination;
+    } else if (methodTab === "TURKEY") {
+        const res = filterAndPaginateHistoricRows(TURKEY_INVENTORY_LEDGER, state);
+        entries = res.entries;
+        pagination = res.pagination;
+    }
 
     return `
       <div id="ledger-view-root" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h2 style="margin:0;font-size:18px;font-weight:900;">Inventory &amp; Cash Ledger</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Tracks Bank Cash, BRL (Active), TRY (History), Minecoins &amp; Gift Tokens</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">Live Brazil Method ledger + Historic Windows Bundle &amp; Turkey Method Excel inventory</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btn-sync-bank-ledger" class="btn btn-sm btn-secondary btn-pill" style="border-color:var(--accent);color:var(--accent-text);">
@@ -1249,6 +1301,35 @@ export function renderLedgerView(ctx) {
             <button type="button" id="btn-open-quicklog" class="btn btn-sm btn-primary btn-pill">
               ${ICONS.plus}<span>Quick Log</span>
             </button>
+          </div>
+        </div>
+
+        <div class="surface" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <strong style="font-size:14px;">Global Combined Inventory (${fmtNum(globalInv.activeAccountsCount)} Active Accounts)</strong>
+            <span class="badge badge-accent mono">Total Value: ${fmtRp(globalInv.totalValueIdr)}</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
+            <div class="recessed" style="padding:9px 12px;">
+              <div style="font-size:11.5px;color:var(--text-muted);">BRL Active</div>
+              <strong class="mono" style="font-size:14.5px;color:var(--success);">R$ ${esc(Number(globalInv.totalBrl).toLocaleString("id-ID", { maximumFractionDigits: 2 }))}</strong>
+              <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.brlIdr)}</div>
+            </div>
+            <div class="recessed" style="padding:9px 12px;">
+              <div style="font-size:11.5px;color:var(--text-muted);">Minecoins</div>
+              <strong class="mono" style="font-size:14.5px;color:var(--warning);">${fmtNum(globalInv.totalMinecoins)} MC</strong>
+              <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.minecoinsIdr)}</div>
+            </div>
+            <div class="recessed" style="padding:9px 12px;">
+              <div style="font-size:11.5px;color:var(--text-muted);">Gift Tokens</div>
+              <strong class="mono" style="font-size:14.5px;color:var(--accent-text);">${fmtNum(globalInv.totalTokens)} tok</strong>
+              <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.tokensIdr)}</div>
+            </div>
+            <div class="recessed" style="padding:9px 12px;">
+              <div style="font-size:11.5px;color:var(--text-muted);">Costume Tokens</div>
+              <strong class="mono" style="font-size:14.5px;">${fmtNum(globalInv.totalCostumeTokens)} costume</strong>
+              <div class="mono" style="font-size:11px;color:var(--text-muted);">All accounts</div>
+            </div>
           </div>
         </div>
 
@@ -1272,24 +1353,42 @@ export function renderLedgerView(ctx) {
         }
 
         <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
-            <div style="width:240px;">
-              ${renderCustomSelect({
-                  id: "ledger-account",
-                  options: accountsOpts,
-                  value: state.ledgerAccountFilter || "ALL",
-                  action: "set-ledger-account",
-              })}
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-              <span style="font-size:12.5px;font-weight:700;">Show TRY History</span>
-              ${renderCustomSwitch({
-                  id: "switch-try-history",
-                  checked: Boolean(state.ledgerShowTryHistory),
-                  label: "Show TRY History",
-              })}
-            </div>
+          <div style="overflow-x:auto;" class="no-scrollbar">
+            ${renderPillGroup({
+                options: methodOptions,
+                value: methodTab,
+                action: "ledger-method-tab",
+            })}
           </div>
+
+          ${
+              methodTab === "TURKEY"
+                  ? `<div class="recessed" style="padding:9px 12px;font-size:12px;color:var(--text-secondary);">
+                       <strong>Turkey Method Historic Log</strong> — 178 rows from <span class="mono">zwush store.xlsx</span> Inventory (May 26 – Jul 22, 2026 &middot; <span class="mono">zwush</span> &amp; <span class="mono">hsuwz</span>). Read-only historic archive; does not alter live Brazil cash or stock.
+                     </div>`
+                  : methodTab === "WINDOWS"
+                  ? `<div class="recessed" style="padding:9px 12px;font-size:12px;color:var(--text-secondary);">
+                       <strong>Windows Bundle Historic Log</strong> — Nov 13 – Dec 11, 2026 (Direct Bank Card Rp: 49K/1,020 MC + 70K/1,720 MC = Rp 119.000 per 20-tok account = Rp 5.950/tok). Read-only historic record.
+                     </div>`
+                  : `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+                       <div style="width:240px;">
+                         ${renderCustomSelect({
+                             id: "ledger-account",
+                             options: accountsOpts,
+                             value: state.ledgerAccountFilter || "ALL",
+                             action: "set-ledger-account",
+                         })}
+                       </div>
+                       <div style="display:flex;align-items:center;gap:10px;">
+                         <span style="font-size:12.5px;font-weight:700;">Show TRY History</span>
+                         ${renderCustomSwitch({
+                             id: "switch-try-history",
+                             checked: Boolean(state.ledgerShowTryHistory),
+                             label: "Show TRY History",
+                         })}
+                       </div>
+                     </div>`
+          }
 
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
             <div style="overflow-x:auto;" class="no-scrollbar">
@@ -1323,7 +1422,7 @@ export function renderLedgerView(ctx) {
                 </tr>
               </thead>
               <tbody>
-                ${renderLedgerRowsHtml(entries)}
+                ${renderLedgerRowsHtml(entries, { readOnly: isHistoric })}
               </tbody>
             </table>
           </div>
@@ -1424,16 +1523,37 @@ export function bindLedgerView(rootEl, ctx) {
         void reloadLedger();
     });
 
+    wirePillGroup(viewRoot, "ledger-method-tab", (val) => {
+        ctx.state.ledgerMethodTab = val || "BRAZIL";
+        ctx.state.ledgerPage = 1;
+        ctx.render();
+    });
+
     wirePillGroup(viewRoot, "ledger-type", (val) => {
         ctx.state.ledgerTypeFilter = val;
         ctx.state.ledgerPage = 1;
-        void reloadLedger();
+        if ((ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL") {
+            void reloadLedger();
+        } else {
+            ctx.render();
+        }
     });
 
     const searchInput = viewRoot.querySelector("#ledger-search-input");
     searchInput?.addEventListener("input", (e) => {
         ctx.state.ledgerSearch = e.target.value;
         ctx.state.ledgerPage = 1;
+        if ((ctx.state.ledgerMethodTab || "BRAZIL") !== "BRAZIL") {
+            const selStart = e.target.selectionStart;
+            const selEnd = e.target.selectionEnd;
+            ctx.render();
+            const nextInput = rootEl.querySelector("#ledger-search-input");
+            if (nextInput) {
+                nextInput.focus();
+                if (selStart !== null && selEnd !== null) nextInput.setSelectionRange(selStart, selEnd);
+            }
+            return;
+        }
         clearTimeout(searchTimer);
         searchTimer = setTimeout(() => {
             void reloadLedger();
@@ -1443,15 +1563,25 @@ export function bindLedgerView(rootEl, ctx) {
     viewRoot.querySelector("#btn-ledger-prev")?.addEventListener("click", () => {
         if ((ctx.state.ledgerPage || 1) > 1) {
             ctx.state.ledgerPage -= 1;
-            void reloadLedger();
+            if ((ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL") {
+                void reloadLedger();
+            } else {
+                ctx.render();
+            }
         }
     });
 
     viewRoot.querySelector("#btn-ledger-next")?.addEventListener("click", () => {
-        const totalPages = ctx.state.ledgerPagination?.totalPages || 1;
-        if ((ctx.state.ledgerPage || 1) < totalPages) {
+        const isLive = (ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL";
+        if (isLive) {
+            const totalPages = ctx.state.ledgerPagination?.totalPages || 1;
+            if ((ctx.state.ledgerPage || 1) < totalPages) {
+                ctx.state.ledgerPage = (ctx.state.ledgerPage || 1) + 1;
+                void reloadLedger();
+            }
+        } else {
             ctx.state.ledgerPage = (ctx.state.ledgerPage || 1) + 1;
-            void reloadLedger();
+            ctx.render();
         }
     });
 

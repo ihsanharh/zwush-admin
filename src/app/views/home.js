@@ -14,7 +14,7 @@ import {
     loadFinanceSummary,
     renderSalesPerformanceCard,
 } from "./finance.js";
-import { CURRENT_BRAZIL_RATES, DEFAULT_TOKEN_PRICING } from "../eraCost.js";
+import { computeGlobalInventory, CURRENT_BRAZIL_RATES, DEFAULT_TOKEN_PRICING } from "../eraCost.js";
 import { openBalanceSyncModal, openQuickLogModal } from "./ledger.js";
 import { countOrdersNeedingAction } from "./orders.js";
 
@@ -156,8 +156,41 @@ function renderWalletsAndValuationSection(state, summary) {
         brlIdr: 0,
         totalIdr: 0,
     };
+    const globalInv = computeGlobalInventory(summary, state.accounts, state.ledgerEntries);
 
     return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Global Inventory (All Active Accounts Combined)</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Combined live stock across ${fmtNum(globalInv.activeAccountsCount)} active GiftAccounts &middot; valued at latest restock rates</div>
+          </div>
+          <span class="badge badge-accent mono">Total Stock: ${fmtRp(globalInv.totalValueIdr)}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
+          <div class="recessed" style="padding:10px 12px;">
+            <div style="font-size:11.5px;color:var(--text-muted);">Total BRL Active</div>
+            <div class="mono" style="font-size:16px;font-weight:900;color:var(--success);margin-top:2px;">R$ ${esc(fmtRate(globalInv.totalBrl))}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.brlIdr)}</div>
+          </div>
+          <div class="recessed" style="padding:10px 12px;">
+            <div style="font-size:11.5px;color:var(--text-muted);">Total Minecoins</div>
+            <div class="mono" style="font-size:16px;font-weight:900;color:var(--warning);margin-top:2px;">${fmtNum(globalInv.totalMinecoins)} MC</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.minecoinsIdr)}</div>
+          </div>
+          <div class="recessed" style="padding:10px 12px;">
+            <div style="font-size:11.5px;color:var(--text-muted);">Total Gift Tokens</div>
+            <div class="mono" style="font-size:16px;font-weight:900;color:var(--accent-text);margin-top:2px;">${fmtNum(globalInv.totalTokens)} tok</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.tokensIdr)}</div>
+          </div>
+          <div class="recessed" style="padding:10px 12px;">
+            <div style="font-size:11.5px;color:var(--text-muted);">Costume Tokens &amp; Accounts</div>
+            <div class="mono" style="font-size:16px;font-weight:900;margin-top:2px;">${fmtNum(globalInv.totalCostumeTokens)} costume</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtNum(globalInv.activeAccountsCount)} active accounts</div>
+          </div>
+        </div>
+      </div>
+
       <div class="grid-2">
         <div style="display:flex;flex-direction:column;gap:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
