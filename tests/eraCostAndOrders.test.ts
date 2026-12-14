@@ -7,12 +7,13 @@ import {
     ERA3_BRAZIL_TOKEN_RATE_IDR,
     CURRENT_BRAZIL_RATES,
     DEC12_BRAZIL_BATCH_ENTRIES,
+    computeLatestRestockRates,
     classifyOrderEra,
     computeOrderCost,
     buildEraBreakdown,
     reconcileFinanceSummaryWithOrders,
 } from "../src/app/eraCost.js";
-import { loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
+import { isOrderMarkedPrive, loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
 import { renderFinanceView } from "../src/app/views/finance.js";
 import { computePriceBreakdown } from "../src/app/views/home.js";
 import {
@@ -145,42 +146,60 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
             { id: "ORD-CANCEL", platform: "web", status: "CANCELLED", tokenCost: 10, totalNominal: 100000, createdAt: "2026-12-13T11:00:00+07:00" },
         ];
 
-        // Default active dashboard excludes Era 1 Archive (QRIS-only Era 2 + Era 3)
-        const activeReconciled = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all");
-        expect(activeReconciled.eraReconciled).toBe(true);
-        expect(activeReconciled.weightedRates.brlRateIdr).toBe(CURRENT_BRAZIL_RATES.brlRateIdr);
-        expect(activeReconciled.weightedRates.tokenRateIdr).toBe(CURRENT_BRAZIL_RATES.tokenRateIdr);
-        expect(activeReconciled.performance.salesCount).toBe(2);
-        expect(activeReconciled.performance.grossRevenue).toBe(300000);
-        expect(activeReconciled.performance.capitalCost).toBe(20 * 5950 + Math.round(10 * ERA3_BRAZIL_TOKEN_RATE_IDR));
-        expect(activeReconciled.assetValuation.tokensIdr).toBe(Math.round(22 * CURRENT_BRAZIL_RATES.tokenRateIdr));
-        expect(activeReconciled.eraBreakdown.eras.map((e: any) => e.salesCount)).toEqual([1, 1, 1]);
-        expect(activeReconciled.eraBreakdown.activeTotal.salesCount).toBe(2);
-        expect(activeReconciled.eraBreakdown.archiveTotal.salesCount).toBe(1);
-
-        // Including Era 1 Archive combines all 3 eras
-        const allReconciled = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all", { includeEra1Archive: true });
+        // Default All Time includes all 3 eras (full Rp 12.5M+ all-time view)
+        const allReconciled = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all");
+        expect(allReconciled.eraReconciled).toBe(true);
+        expect(allReconciled.weightedRates.brlRateIdr).toBe(CURRENT_BRAZIL_RATES.brlRateIdr);
+        expect(allReconciled.weightedRates.tokenRateIdr).toBe(CURRENT_BRAZIL_RATES.tokenRateIdr);
         expect(allReconciled.performance.salesCount).toBe(3);
         expect(allReconciled.performance.grossRevenue).toBe(333000);
         expect(allReconciled.performance.capitalCost).toBe(12500 + 20 * 5950 + Math.round(10 * ERA3_BRAZIL_TOKEN_RATE_IDR));
+        expect(allReconciled.assetValuation.tokensIdr).toBe(Math.round(22 * CURRENT_BRAZIL_RATES.tokenRateIdr));
+        expect(allReconciled.eraBreakdown.eras.map((e: any) => e.salesCount)).toEqual([1, 1, 1]);
+        expect(allReconciled.eraBreakdown.activeTotal.salesCount).toBe(1);
+        expect(allReconciled.eraBreakdown.archiveTotal.salesCount).toBe(2);
+
+        // Filtering to Brazil Era Only isolates Era 3 (Dec 12+)
+        const brazilOnly = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all", { brazilEraOnly: true });
+        expect(brazilOnly.performance.salesCount).toBe(1);
+        expect(brazilOnly.performance.grossRevenue).toBe(100000);
+        expect(brazilOnly.performance.capitalCost).toBe(Math.round(10 * ERA3_BRAZIL_TOKEN_RATE_IDR));
 
         const finHtml = renderFinanceView({
             state: {
                 orders,
                 financeSummary: unseededSummary,
                 financeRange: "all",
-                includeEra1Archive: false,
+                brazilEraOnly: false,
                 txItems: [],
                 txPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
             },
         });
-        expect(finHtml).toContain("3-Era Historical Cost Basis");
-        expect(finHtml).toContain("Era 1 · Archive");
-        expect(finHtml).toContain("Era 2 · Win Bundle");
-        expect(finHtml).toContain("Era 3 · Brazil");
+        expect(finHtml).toContain("Brazil Era (Current)");
+        expect(finHtml).toContain("Era 1 · Historic");
+        expect(finHtml).toContain("Era 2 · Historic");
+        expect(finHtml).toContain("Era 3 · Brazil (Current)");
         expect(finHtml).toContain("Excel Inventory Archive");
         expect(finHtml).toContain("1.828.359");
         expect(EXCEL_INVENTORY_ARCHIVE.closingCashIdr).toBe(1828359);
+    });
+
+    it("calculates BRL, Minecoin, and Token rates strictly from the latest restock batch (not older restocks)", () => {
+        const entries = [
+            // Older Dec 12 restock (Rp 2.545,33 / BRL)
+            { occurredAt: "2026-12-12T03:00:00.000Z", type: "FX_DEPOSIT", fxCurrency: "BRL", fxIn: 130, cashOut: 330893 },
+            { occurredAt: "2026-12-12T03:05:00.000Z", type: "MINECOIN_BUY", fxCurrency: "BRL", fxOut: 49.99, minecoinsIn: 3500 },
+            { occurredAt: "2026-12-12T03:20:00.000Z", type: "TOKEN_CONVERT", tokensIn: 50, minecoinsOut: 5990 },
+            // Newer Dec 20 restock (Rp 3.000 / BRL => 3500 MC @ R$ 50 = Rp 150.000 => Rp 42.86/MC => 50 tok = Rp 5.134,63/tok)
+            { occurredAt: "2026-12-20T03:00:00.000Z", type: "FX_DEPOSIT", fxCurrency: "BRL", fxIn: 100, cashOut: 300000 },
+            { occurredAt: "2026-12-20T03:05:00.000Z", type: "MINECOIN_BUY", fxCurrency: "BRL", fxOut: 50, minecoinsIn: 3500 },
+            { occurredAt: "2026-12-20T03:10:00.000Z", type: "TOKEN_CONVERT", tokensIn: 50, minecoinsOut: 5990 },
+        ];
+        const latest = computeLatestRestockRates(entries);
+        expect(latest.basis).toBe("latest_restock");
+        expect(latest.brlRateIdr).toBe(3000);
+        expect(latest.minecoinRateIdr).toBe(42.86);
+        expect(latest.tokenRateIdr).toBe(Math.round(((5990 * 42.86) / 50) * 100) / 100);
     });
 
     it("computes dynamic Hive token pricing (Rp 20.000 base - 35% discount = Rp 13.000/tok)", () => {
@@ -259,10 +278,13 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
         expect(html).toContain("All (65)");
         expect(html).toContain("Showing 50 of 65 matching orders");
         expect(html).toContain("Load More (+15)");
-        expect(html).toContain("Era 3 · Brazil");
+        expect(html).toContain("Era 3 · Brazil (Current)");
+        expect(html).toContain("Mark as Prive");
         expect(html).toContain("COGS");
         expect(classifyOrderEra(manyOrders[0]).id).toBe("ERA3");
         expect(classifyOrderEra(manyOrders[10]).id).toBe("ERA2");
+        expect(isOrderMarkedPrive("ORD-0001", [{ type: "PRIVE", description: "Prive (Order ORD-0001)" }])).toBe(true);
+        expect(isOrderMarkedPrive("ORD-0002", [{ type: "PRIVE", description: "Prive (Order ORD-0001)" }])).toBe(false);
     });
 });
 

@@ -15,9 +15,18 @@ import {
     statusBadge,
     wireCustomSelects,
 } from "../components.js";
-import { computeOrderCost, isStaleTurkeyFallbackRate } from "../eraCost.js";
+import { computeLatestRestockRates, computeOrderCost, isStaleTurkeyFallbackRate } from "../eraCost.js";
 
 const DEFAULT_VISIBLE_ORDERS = 50;
+
+export function isOrderMarkedPrive(orderId, ledgerEntries = []) {
+    if (!orderId || !Array.isArray(ledgerEntries)) return false;
+    return ledgerEntries.some(
+        (e) =>
+            e?.type === "PRIVE" &&
+            (e.orderId === orderId || String(e.description || "").includes(orderId))
+    );
+}
 
 const GAMERTAG_REGEX = /^[A-Za-z0-9][A-Za-z0-9 _-]{2,15}$/;
 
@@ -107,12 +116,14 @@ function getFilteredAndSortedOrders(state) {
     });
 }
 
-function renderOrderActionButtons(order) {
+function renderOrderActionButtons(order, state = {}) {
     const out = [];
     const st = order.status;
+    const alreadyPrive = isOrderMarkedPrive(order.id, state.ledgerEntries);
 
     if (st === "PENDING_PAYMENT") {
         out.push(`<button type="button" data-order-act="paid" data-order-id="${esc(order.id)}" class="btn btn-sm btn-success">Mark Paid</button>`);
+        out.push(`<button type="button" data-order-act="paid_prive" data-order-id="${esc(order.id)}" class="btn btn-sm btn-primary">Mark Paid (Prive)</button>`);
         out.push(`<button type="button" data-order-act="cancel" data-order-id="${esc(order.id)}" class="btn btn-sm btn-secondary">Cancel</button>`);
     }
 
@@ -135,13 +146,22 @@ function renderOrderActionButtons(order) {
 
     if (st === "SUCCESS") {
         out.push(`<span style="font-size:12px;color:var(--success);font-weight:700;">Fulfilled cleanly</span>`);
+        if (alreadyPrive) {
+            out.push(`<span class="badge badge-warning">PRIVE LOGGED</span>`);
+        } else if (Number(order.totalNominal) > 0) {
+            out.push(`<button type="button" data-order-act="mark_prive" data-order-id="${esc(order.id)}" class="btn btn-sm btn-secondary">Mark as Prive (Keep Bank Synced)</button>`);
+        }
     }
 
     return out.join("");
 }
 
 function resolveLiveBrazilRate(state) {
+    const entries = state?.ledgerEntries || [];
     const rates = state?.ledgerRates || state?.financeSummary?.weightedRates;
+    if (entries.length > 0) {
+        return computeLatestRestockRates(entries, rates).tokenRateIdr;
+    }
     if (!rates || isStaleTurkeyFallbackRate(rates)) return null;
     return Number(rates.tokenRateIdr) || null;
 }
@@ -231,8 +251,8 @@ function renderOrderDetailCard(order, state) {
         ${renderCustomSwitch({ id: "switch-order-silent", checked: silent, label: "Silent Mode", action: "toggle-order-silent" })}
       </div>
 
-      <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--border);">
-        ${renderOrderActionButtons(order)}
+      <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--border);align-items:center;">
+        ${renderOrderActionButtons(order, state)}
       </div>
     `;
 }
@@ -574,8 +594,76 @@ async function executeOrderAction(orderId, action, ctx) {
             onConfirm: async ({ silent: modalSilent }) => {
                 await apiPost(`/api/orders/${encodeURIComponent(order.id)}/paid`, { silent: modalSilent });
                 showToast(`Order ${order.id} marked paid`, "success");
-                await loadOrdersData(ctx);
-                ctx.render();
+                if (typeof ctx.refreshDashboardData === "function") {
+                    await ctx.refreshDashboardData({ quiet: true });
+                } else {
+                    await loadOrdersData(ctx);
+                    ctx.render();
+                }
+            },
+        });
+        return;
+    }
+
+    if (action === "paid_prive") {
+        openConfirmModal({
+            title: `Mark ${order.id} Paid as Prive?`,
+            message: `Marks ${order.id} (${fmtRp(order.totalNominal)}) as paid & queues gifting to ${order.gamertag}, AND immediately logs a matching Prive withdrawal so your store Bank / QRIS balance stays unchanged.`,
+            confirmLabel: "Mark Paid (Prive)",
+            confirmTone: "btn-primary",
+            noteLabel: "Prive Note (optional)",
+            notePlaceholder: `Prive (Skipped Payment · ${order.id})`,
+            showSilentToggle: true,
+            defaultSilent: silent,
+            onConfirm: async ({ note, silent: modalSilent }) => {
+                await apiPost(`/api/orders/${encodeURIComponent(order.id)}/paid`, { silent: modalSilent });
+                const amount = Math.max(0, Math.round(Number(order.totalNominal) || 0));
+                if (amount > 0) {
+                    await apiPost("/api/admin/ledger", {
+                        type: "PRIVE",
+                        description: note || `Prive (Skipped Payment · ${order.id})`,
+                        accountName: null,
+                        paymentChannel: "QRIS",
+                        cashOut: amount,
+                    });
+                }
+                showToast(`Order ${order.id} marked paid as Prive (bank unchanged)`, "success");
+                if (typeof ctx.refreshDashboardData === "function") {
+                    await ctx.refreshDashboardData({ quiet: true });
+                } else {
+                    await loadOrdersData(ctx);
+                    ctx.render();
+                }
+            },
+        });
+        return;
+    }
+
+    if (action === "mark_prive") {
+        openConfirmModal({
+            title: `Mark ${order.id} as Prive?`,
+            message: `Logs a Prive offset of ${fmtRp(order.totalNominal)} on QRIS so this order does not inflate your store bank balance while remaining recorded under Total Prive.`,
+            confirmLabel: "Log as Prive",
+            confirmTone: "btn-primary",
+            noteLabel: "Prive Note (optional)",
+            notePlaceholder: `Prive (Order ${order.id} · skipped payment)`,
+            onConfirm: async ({ note }) => {
+                const amount = Math.max(0, Math.round(Number(order.totalNominal) || 0));
+                if (amount > 0) {
+                    await apiPost("/api/admin/ledger", {
+                        type: "PRIVE",
+                        description: note || `Prive (Order ${order.id} · skipped payment)`,
+                        accountName: null,
+                        paymentChannel: "QRIS",
+                        cashOut: amount,
+                    });
+                }
+                showToast(`Logged ${order.id} as Prive`, "success");
+                if (typeof ctx.refreshDashboardData === "function") {
+                    await ctx.refreshDashboardData({ quiet: true });
+                } else {
+                    ctx.render();
+                }
             },
         });
         return;

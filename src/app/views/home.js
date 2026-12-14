@@ -203,8 +203,8 @@ function renderWalletsAndValuationSection(state, summary) {
 
         <div class="surface" style="padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
           <div>
-            <h3 style="margin:0;font-size:15px;font-weight:800;">Asset Valuation &amp; Weighted Rates</h3>
-            <div style="font-size:12px;color:var(--text-muted);">Live inventory value formula from weighted ledger cost</div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Asset Valuation &amp; Latest Restock Rates</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Live inventory value calculated from your latest restock batch</div>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
             <div class="recessed" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -339,10 +339,8 @@ export function renderHomeView(ctx) {
     const channels = summary?.channels || { QRIS: 0, DANA: 0, GOPAY: 0, BANK: 0 };
 
     const channelCards = [
-        { name: "BANK", tag: "m-Banking · Active", amount: channels.BANK || 0, color: "var(--text-primary)" },
-        { name: "QRIS", tag: "GoPay Merchant · Active", amount: channels.QRIS || 0, color: "var(--success)" },
-        { name: "DANA", tag: "Archive", amount: channels.DANA || 0, color: "var(--text-muted)" },
-        { name: "GOPAY", tag: "Archive", amount: channels.GOPAY || 0, color: "var(--text-muted)" },
+        { name: "BANK", tag: "m-Banking", amount: channels.BANK || 0, color: "var(--text-primary)" },
+        { name: "QRIS", tag: "GoPay Merchant", amount: channels.QRIS || 0, color: "var(--success)" },
         { name: "Capital Injected", tag: "Equity", amount: summary?.capitalInjected || 0, color: "var(--text-primary)" },
         { name: "Total Prive", tag: "Drawn", amount: summary?.totalWithdrawn || 0, color: "var(--warning)" },
     ];
@@ -388,8 +386,8 @@ export function renderHomeView(ctx) {
             </div>
           </div>
 
-          <!-- Bank Channel & Capital Breakdown Strip -->
-          <div class="grid-6">
+          <!-- Bank Channel & Capital Breakdown Strip (QRIS + m-Banking only) -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
             ${channelCards
                 .map(
                     (c) => `

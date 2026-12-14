@@ -15,7 +15,11 @@ import {
     wireCustomSelects,
     wirePillGroup,
 } from "../components.js";
-import { CURRENT_BRAZIL_RATES, DEC12_BRAZIL_BATCH_ENTRIES, resolveEffectiveRates } from "../eraCost.js";
+import {
+    computeLatestRestockRates,
+    CURRENT_BRAZIL_RATES,
+    DEC12_BRAZIL_BATCH_ENTRIES,
+} from "../eraCost.js";
 
 const AUTO_ORDER_TYPES = new Set(["HIVE_SALE", "REFUND_REVERSAL"]);
 
@@ -62,15 +66,11 @@ const MODE_ALIASES = {
 const CHANNEL_OPTIONS = [
     { value: "QRIS", label: "QRIS (GoPay Merchant)" },
     { value: "BANK", label: "BANK (m-Banking)" },
-    { value: "DANA", label: "DANA" },
-    { value: "GOPAY", label: "GOPAY" },
 ];
 
 export const BALANCE_CHANNELS = [
-    { key: "BANK", label: "m-Banking (BANK)", hint: "Bank card / m-banking saldo" },
-    { key: "QRIS", label: "GoPay Merchant (QRIS)", hint: "Pending & unsettled QRIS sales" },
-    { key: "DANA", label: "DANA", hint: "DANA e-wallet saldo" },
-    { key: "GOPAY", label: "GoPay Personal", hint: "Personal GoPay saldo" },
+    { key: "BANK", label: "m-Banking (BANK)", hint: "Store bank card / m-banking saldo" },
+    { key: "QRIS", label: "GoPay Merchant (QRIS)", hint: "Unsettled QRIS sales waiting payout" },
 ];
 
 /**
@@ -904,10 +904,8 @@ export function renderBalanceSyncModalHtml({ tab = "sync", channels = {}, fromCh
     const safeChannels = {
         BANK: Math.round(Number(channels?.BANK) || 0),
         QRIS: Math.round(Number(channels?.QRIS) || 0),
-        DANA: Math.round(Number(channels?.DANA) || 0),
-        GOPAY: Math.round(Number(channels?.GOPAY) || 0),
     };
-    const currentTotal = safeChannels.BANK + safeChannels.QRIS + safeChannels.DANA + safeChannels.GOPAY;
+    const currentTotal = safeChannels.BANK + safeChannels.QRIS;
 
     const bodyHtml =
         tab === "transfer"
@@ -1227,9 +1225,9 @@ export function renderLedgerView(ctx) {
         "filter"
     );
     const rawRates = state.ledgerRates || state.financeSummary?.weightedRates;
-    const rates = resolveEffectiveRates(rawRates);
     const pagination = state.ledgerPagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
     const entries = state.ledgerEntries || [];
+    const rates = computeLatestRestockRates(entries, rawRates);
 
     return `
       <div id="ledger-view-root" style="display:flex;flex-direction:column;gap:16px;">
@@ -1258,15 +1256,15 @@ export function renderLedgerView(ctx) {
             rates
                 ? `<div class="grid-3">
                      <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
-                       <span style="font-size:12px;color:var(--text-muted);">Weighted BRL Rate</span>
+                       <span style="font-size:12px;color:var(--text-muted);">Latest BRL Rate</span>
                        <strong class="mono" style="color:var(--success);">${fmtRp(rates.brlRateIdr)} / R$</strong>
                      </div>
                      <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
-                       <span style="font-size:12px;color:var(--text-muted);">Weighted Minecoin Rate</span>
+                       <span style="font-size:12px;color:var(--text-muted);">Latest Minecoin Rate</span>
                        <strong class="mono">Rp ${esc(Number(rates.minecoinRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))} / MC</strong>
                      </div>
                      <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
-                       <span style="font-size:12px;color:var(--text-muted);">Weighted Token Rate</span>
+                       <span style="font-size:12px;color:var(--text-muted);">Latest Token Rate</span>
                        <strong class="mono" style="color:var(--accent-text);">Rp ${esc(Number(rates.tokenRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))} / tok</strong>
                      </div>
                    </div>`

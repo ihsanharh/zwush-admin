@@ -241,9 +241,9 @@ describe("Home Vault view (src/app/views/home.js)", () => {
         expect(html).toContain("2.104.097");
         expect(html).toContain("275.738");
         expect(html).toContain("QRIS");
-        expect(html).toContain("DANA");
-        expect(html).toContain("GOPAY");
         expect(html).toContain("BANK");
+        expect(html).not.toContain("DANA");
+        expect(html).not.toContain("GOPAY");
         expect(html).toContain("Capital Injected");
         expect(html).toContain("Total Prive");
         expect(html).toContain("Reconcile Bank");

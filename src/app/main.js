@@ -54,7 +54,7 @@ const state = {
     financeRange: "all",
     financeSummary: null,
     financeLoading: false,
-    includeEra1Archive: false,
+    brazilEraOnly: false,
     activeChartIdx: null,
     calcTokenQty: 5,
     calcBaseTokenPrice: 20000,
@@ -122,7 +122,7 @@ async function refreshDashboardData({ quiet = false } = {}) {
             if (state.activeTab === "finance") {
                 tasks.push(loadFinanceTransactions(ctx));
             }
-            if (state.activeTab === "ledger") {
+            if (state.activeTab === "ledger" || state.ledgerEntries.length === 0) {
                 tasks.push(loadLedgerData(ctx));
             }
             await Promise.allSettled(tasks);

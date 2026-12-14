@@ -128,34 +128,34 @@ export const ERA3_START_MS = Date.parse("2026-12-12T00:00:00+07:00");
 export const ERA_DEFS = Object.freeze({
     ERA1: Object.freeze({
         id: "ERA1",
-        shortLabel: "Era 1 · Archive",
-        label: "Era 1 — Turkey Archive (Bank Rp → TRY → MC → Tok)",
+        shortLabel: "Era 1 · Historic",
+        label: "Era 1 — Turkey Historic (Bank Rp → TRY → MC → Tok)",
         periodLabel: "May 26 – Nov 12, 2026",
         badgeCls: "badge-muted",
         archived: true,
-        paymentNote: "Mixed (GoPay / DANA / QRIS) · Historical Archive",
+        paymentNote: "Historic Record",
         unitTokenCostIdr: ERA1_TURKEY_TOKEN_RATE_IDR,
         costRule: "Bank (Rp) → TRY → MC → Tokens · 93 Excel exact + Rp 1.773/tok",
     }),
     ERA2: Object.freeze({
         id: "ERA2",
-        shortLabel: "Era 2 · Win Bundle",
-        label: "Era 2 — Windows Bundle (Bank Card Rp Direct)",
+        shortLabel: "Era 2 · Historic",
+        label: "Era 2 — Windows Bundle Historic (Bank Card Rp Direct)",
         periodLabel: "Nov 13 – Dec 11, 2026",
-        badgeCls: "badge-warning",
-        archived: false,
-        paymentNote: "QRIS Only (GoPay Merchant)",
+        badgeCls: "badge-muted",
+        archived: true,
+        paymentNote: "Historic Record · QRIS",
         unitTokenCostIdr: ERA2_BUNDLE_TOKEN_RATE_IDR,
         costRule: "Bank Card (Rp) direct → 49K + 70K ÷ 20 max tok = Rp 5.950/tok",
     }),
     ERA3: Object.freeze({
         id: "ERA3",
-        shortLabel: "Era 3 · Brazil",
-        label: "Era 3 — Brazil (Bank Rp → BRL → MC → Tok)",
+        shortLabel: "Era 3 · Brazil (Current)",
+        label: "Era 3 — Brazil BRL Current (Bank Rp → BRL → MC → Tok)",
         periodLabel: "Dec 12, 2026 – Present",
         badgeCls: "badge-success",
         archived: false,
-        paymentNote: "QRIS Only (GoPay Merchant)",
+        paymentNote: "Current Active Era · QRIS Only",
         unitTokenCostIdr: ERA3_BRAZIL_TOKEN_RATE_IDR,
         costRule: "Bank (Rp) → BRL → MC → Tokens · 130 BRL = Rp 330.893 (Rp 4.411/tok)",
     }),
@@ -318,6 +318,83 @@ export function resolveEffectiveRates(weightedRates) {
 }
 
 /**
+ * Computes BRL, Minecoin, and Gift Token IDR rates strictly from the LATEST restock batch in ledgerEntries
+ * (instead of diluting current cost with older restocks). Falls back to server rates or Dec 12 Brazil rates.
+ */
+export function computeLatestRestockRates(ledgerEntries = [], fallbackRates = null) {
+    const base = resolveEffectiveRates(fallbackRates);
+    const list = Array.isArray(ledgerEntries) ? ledgerEntries : [];
+    if (list.length === 0) {
+        return { ...base, basis: "latest_default" };
+    }
+
+    const withTs = list
+        .map((e) => ({ ...e, _ts: parseTimestampMs(e?.occurredAt) }))
+        .filter((e) => Number.isFinite(e._ts))
+        .sort((a, b) => b._ts - a._ts);
+
+    // 1. Latest BRL FX_DEPOSIT
+    const latestBrlDeposit = withTs.find(
+        (e) =>
+            e.type === "FX_DEPOSIT" &&
+            String(e.fxCurrency || "").toUpperCase() === "BRL" &&
+            Number(e.fxIn) > 0 &&
+            (Number(e.cashOut) > 0 || Number(e.capitalCostIdr) > 0)
+    );
+    const brlRateIdr = latestBrlDeposit
+        ? Math.round((((Number(latestBrlDeposit.cashOut) || Number(latestBrlDeposit.capitalCostIdr)) / Number(latestBrlDeposit.fxIn)) * 100)) / 100
+        : base.brlRateIdr;
+
+    // 2. Latest MINECOIN_BUY batch (group all MINECOIN_BUY within 24h of the latest one so multi-pack restocks like 2x3500 + 320 combine cleanly)
+    const latestMcBuy = withTs.find((e) => e.type === "MINECOIN_BUY" && Number(e.minecoinsIn) > 0);
+    let minecoinRateIdr = base.minecoinRateIdr;
+    if (latestMcBuy) {
+        const batchWindowMs = 24 * 60 * 60 * 1000;
+        const batchBuys = withTs.filter(
+            (e) =>
+                e.type === "MINECOIN_BUY" &&
+                Number(e.minecoinsIn) > 0 &&
+                latestMcBuy._ts - e._ts <= batchWindowMs &&
+                latestMcBuy._ts - e._ts >= 0
+        );
+        let batchCostIdr = 0;
+        let batchMc = 0;
+        for (const b of batchBuys) {
+            const cur = String(b.fxCurrency || "").toUpperCase();
+            const cost =
+                cur === "BRL" && Number(b.fxOut) > 0
+                    ? Number(b.fxOut) * brlRateIdr
+                    : Number(b.cashOut) > 0
+                    ? Number(b.cashOut)
+                    : Number(b.capitalCostIdr) || 0;
+            if (cost > 0) {
+                batchCostIdr += cost;
+                batchMc += Number(b.minecoinsIn);
+            }
+        }
+        if (batchMc > 0 && batchCostIdr > 0) {
+            minecoinRateIdr = Math.round((batchCostIdr / batchMc) * 100) / 100;
+        }
+    }
+
+    // 3. Latest TOKEN_CONVERT entry using latest minecoinRateIdr
+    const latestTokConvert = withTs.find(
+        (e) => e.type === "TOKEN_CONVERT" && Number(e.tokensIn) > 0 && Number(e.minecoinsOut) > 0
+    );
+    const tokenRateIdr = latestTokConvert
+        ? Math.round(((Number(latestTokConvert.minecoinsOut) * minecoinRateIdr) / Number(latestTokConvert.tokensIn)) * 100) / 100
+        : Math.round((5990 * minecoinRateIdr) / 50 * 100) / 100;
+
+    return {
+        brlRateIdr,
+        tryRateIdr: base.tryRateIdr,
+        minecoinRateIdr,
+        tokenRateIdr,
+        basis: latestBrlDeposit || latestMcBuy || latestTokConvert ? "latest_restock" : "latest_default",
+    };
+}
+
+/**
  * Classifies an order into Era 1 (Turkey), Era 2 (Windows Bundle), or Era 3 (Brazil BRL).
  */
 export function classifyOrderEra(order) {
@@ -427,8 +504,8 @@ export function buildEraBreakdown(orders = [], liveBrazilTokenRateIdr = null) {
         };
     };
 
-    const activeTotal = sumBuckets([eras[1], eras[2]]);
-    const archiveTotal = sumBuckets([eras[0]]);
+    const activeTotal = sumBuckets([eras[2]]);
+    const archiveTotal = sumBuckets([eras[0], eras[1]]);
     const allTime = sumBuckets(eras);
 
     return {
@@ -470,9 +547,9 @@ function filterOrdersByRange(successOrders, range, nowMs) {
     return successOrders;
 }
 
-function buildRangeLabel(range, nowMs, includeEra1Archive = false) {
+function buildRangeLabel(range, nowMs, brazilEraOnly = false) {
     const p = toWibParts(nowMs);
-    const scope = includeEra1Archive ? "All Eras (incl. Era 1 Archive)" : "Active Eras (Nov 13+ · QRIS Only)";
+    const scope = brazilEraOnly ? "Brazil Era Only (Dec 12+)" : "All Time (All Eras)";
     if (range === "day") return `Today (${p.ymd})`;
     if (range === "week") return "Last 7 Days";
     if (range === "month") return `Month (${p.ym})`;
@@ -483,19 +560,21 @@ function buildRangeLabel(range, nowMs, includeEra1Archive = false) {
 /**
  * Reconciles /api/admin/finance/summary with the 3-era historical cost basis across fulfilled orders.
  *
- * By default (`includeEra1Archive: false`), dashboard performance & matrices reflect active QRIS-only
- * operations (Era 2 + Era 3, Nov 13+) while keeping Era 1 available as historical archive.
+ * Defaults to All Time (`brazilEraOnly: false`) so all-time sales show the full Rp 12.5M+ figure,
+ * with `brazilEraOnly: true` to focus strictly on the current Brazil Era (Dec 12+).
+ * Uses latest-restock rates when `ledgerEntries` are provided.
  * When `orders` has zero fulfilled (SUCCESS) orders, returns `summary` untouched.
  */
 export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = "all", optionsOrNowMs = {}) {
     const opts =
         typeof optionsOrNowMs === "number"
-            ? { nowMs: optionsOrNowMs, includeEra1Archive: false }
+            ? { nowMs: optionsOrNowMs, brazilEraOnly: false, ledgerEntries: [] }
             : {
                   nowMs: optionsOrNowMs?.nowMs ?? Date.now(),
-                  includeEra1Archive: Boolean(optionsOrNowMs?.includeEra1Archive),
+                  brazilEraOnly: Boolean(optionsOrNowMs?.brazilEraOnly),
+                  ledgerEntries: Array.isArray(optionsOrNowMs?.ledgerEntries) ? optionsOrNowMs.ledgerEntries : [],
               };
-    const { nowMs, includeEra1Archive } = opts;
+    const { nowMs, brazilEraOnly, ledgerEntries } = opts;
 
     const allSuccessOrders = (Array.isArray(orders) ? orders : []).filter((o) => o?.status === "SUCCESS");
     if (allSuccessOrders.length === 0) {
@@ -503,13 +582,17 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
     }
 
     const base = summary && typeof summary === "object" ? summary : {};
-    const liveRates = resolveEffectiveRates(base.weightedRates);
-    const liveBrazilRate = isStaleTurkeyFallbackRate(base.weightedRates) ? null : liveRates.tokenRateIdr;
+    const liveRates =
+        ledgerEntries.length > 0
+            ? computeLatestRestockRates(ledgerEntries, base.weightedRates)
+            : resolveEffectiveRates(base.weightedRates);
+    const liveBrazilRate =
+        ledgerEntries.length > 0 || !isStaleTurkeyFallbackRate(base.weightedRates) ? liveRates.tokenRateIdr : null;
 
     const eraBreakdown = buildEraBreakdown(allSuccessOrders, liveBrazilRate);
-    const scopedSuccessOrders = includeEra1Archive
-        ? allSuccessOrders
-        : allSuccessOrders.filter((o) => classifyOrderEra(o).id !== "ERA1");
+    const scopedSuccessOrders = brazilEraOnly
+        ? allSuccessOrders.filter((o) => classifyOrderEra(o).id === "ERA3")
+        : allSuccessOrders;
     const rangeOrders = filterOrdersByRange(scopedSuccessOrders, range, nowMs);
 
     // Aggregate HIVE orders in the active range
@@ -607,8 +690,8 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
 
     const chartBuckets = Array.from(rangeBuckets.values()).sort((a, b) => a.label.localeCompare(b.label));
 
-    // Scoped HIVE vs COIN categories (active Eras 2-3 by default, or All Eras when archive included)
-    const scopedTotals = includeEra1Archive ? eraBreakdown.allTime : eraBreakdown.activeTotal;
+    // Scoped HIVE vs COIN categories (All Time by default, or Brazil Era only when toggled)
+    const scopedTotals = brazilEraOnly ? eraBreakdown.activeTotal : eraBreakdown.allTime;
     const scopedHiveRev = scopedTotals.grossRevenue;
     const scopedHiveCost = scopedTotals.capitalCost;
     const scopedHiveProfit = scopedTotals.grossProfit;
@@ -676,7 +759,7 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
         netWorth,
         performance: {
             range,
-            label: buildRangeLabel(range, nowMs, includeEra1Archive),
+            label: buildRangeLabel(range, nowMs, brazilEraOnly),
             grossRevenue: totalRevenue,
             capitalCost: totalCogs,
             opCost,
@@ -697,7 +780,7 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
             cashLiquidityRatio: netWorth > 0 ? roundPct(bankBalance, netWorth) : base.ratios?.cashLiquidityRatio || 0,
         },
         eraBreakdown,
-        includeEra1Archive,
+        brazilEraOnly,
         eraReconciled: true,
     };
 }

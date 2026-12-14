@@ -21,15 +21,18 @@ import {
 import { openQuickLogModal } from "./ledger.js";
 
 /**
- * Returns the active finance summary reconciled with the 3-era cost basis when fulfilled orders are loaded.
- * Defaults to Active Operations (Era 2 + Era 3, Nov 13+, QRIS only) unless `state.includeEra1Archive` is true.
+ * Returns the active finance summary reconciled with the 3-era cost basis & latest-restock rates.
+ * Defaults to All Time across all eras unless `state.brazilEraOnly` is enabled.
  */
 export function getEffectiveFinanceSummary(state) {
     return reconcileFinanceSummaryWithOrders(
         state?.financeSummary || null,
         state?.orders || [],
         state?.financeRange || "all",
-        { includeEra1Archive: Boolean(state?.includeEra1Archive) }
+        {
+            brazilEraOnly: Boolean(state?.brazilEraOnly),
+            ledgerEntries: state?.ledgerEntries || [],
+        }
     );
 }
 
@@ -207,7 +210,7 @@ export async function loadFinanceTransactions(ctx, options = {}) {
 export function renderSalesPerformanceCard(ctx) {
     const { state } = ctx;
     const range = state.financeRange || "all";
-    const includeArchive = Boolean(state.includeEra1Archive);
+    const brazilOnly = Boolean(state.brazilEraOnly);
     const summary = getEffectiveFinanceSummary(state);
     const perf = summary?.performance || emptyPerformance(range);
     const buckets = summary?.chartBuckets || [];
@@ -218,8 +221,8 @@ export function renderSalesPerformanceCard(ctx) {
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <h3 style="margin:0;font-size:15.5px;font-weight:900;">Sales Performance</h3>
-              <button type="button" data-toggle-era1-archive class="btn btn-sm btn-pill ${includeArchive ? "btn-secondary" : "btn-ghost"}" style="min-height:26px;padding:2px 10px;font-size:11.5px;border:1px solid var(--border-strong);">
-                ${includeArchive ? "Showing: All Eras (incl. Era 1 Archive)" : "Active Era 2–3 (QRIS Only) · + Era 1 Archive"}
+              <button type="button" data-toggle-brazil-era class="btn btn-sm btn-pill ${brazilOnly ? "btn-primary" : "btn-ghost"}" style="min-height:26px;padding:2px 10px;font-size:11.5px;border:1px solid var(--border-strong);">
+                ${brazilOnly ? "Brazil Era Only (Dec 12+) · Show All" : "All Eras · Filter Brazil Era Only"}
               </button>
             </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${esc(perf.label)} &middot; Revenue vs Net Profit</div>
@@ -268,8 +271,8 @@ export function renderSalesPerformanceCard(ctx) {
  * Binds shared range switcher and interactive bar chart readout inside viewRoot.
  */
 export function bindSalesPerformanceCard(viewRoot, ctx, onRangeReload) {
-    viewRoot.querySelector("[data-toggle-era1-archive]")?.addEventListener("click", () => {
-        ctx.state.includeEra1Archive = !ctx.state.includeEra1Archive;
+    viewRoot.querySelector("[data-toggle-brazil-era]")?.addEventListener("click", () => {
+        ctx.state.brazilEraOnly = !ctx.state.brazilEraOnly;
         ctx.state.activeChartIdx = null;
         ctx.render();
     });
@@ -319,24 +322,26 @@ export function bindSalesPerformanceCard(viewRoot, ctx, onRangeReload) {
 }
 
 function renderEraBreakdownSection(summary) {
-    const eras = summary?.eraBreakdown?.eras || [
+    const rawEras = summary?.eraBreakdown?.eras || [
         { ...ERA_DEFS.ERA1, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
         { ...ERA_DEFS.ERA2, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
         { ...ERA_DEFS.ERA3, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
     ];
-    const activeTotal = summary?.eraBreakdown?.activeTotal;
-    const hasEraData = Boolean(summary?.eraBreakdown?.allTime?.salesCount > 0);
+    // Show Current Brazil Era first, followed by Historic Era 2 and Era 1
+    const eras = [rawEras[2], rawEras[1], rawEras[0]].filter(Boolean);
+    const allTime = summary?.eraBreakdown?.allTime;
+    const hasEraData = Boolean(allTime?.salesCount > 0);
 
     return `
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
           <div>
-            <h3 style="margin:0;font-size:14.5px;font-weight:800;">3-Era Historical Cost Basis &amp; Margin Breakdown</h3>
-            <div style="font-size:12px;color:var(--text-muted);">Era 2–3 (QRIS only) power active dashboard metrics &middot; Era 1 is preserved as historical archive</div>
+            <h3 style="margin:0;font-size:14.5px;font-weight:800;">Brazil Era (Current) &amp; Historic Era Records</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Era 3 (Brazil BRL · QRIS) is active &middot; Era 1 &amp; Era 2 are historic records</div>
           </div>
           ${
-              hasEraData && activeTotal
-                  ? `<span class="badge badge-success mono">Active (Era 2–3): ${fmtNum(activeTotal.salesCount)} orders &middot; ${fmtNum(activeTotal.tokensSold)} tok &middot; ${activeTotal.marginPercent}% margin</span>`
+              hasEraData && allTime
+                  ? `<span class="badge badge-success mono">All Time: ${fmtNum(allTime.salesCount)} orders &middot; ${fmtRp(allTime.grossRevenue)} &middot; ${allTime.marginPercent}% margin</span>`
                   : `<span class="badge badge-muted">Synced when HIVE orders load</span>`
           }
         </div>
@@ -344,10 +349,10 @@ function renderEraBreakdownSection(summary) {
           ${eras
               .map(
                   (e) => `
-                    <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:6px;${e.archived ? "opacity:0.86;" : ""}">
+                    <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:6px;${e.archived ? "opacity:0.84;" : "border-color:var(--success);"}">
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
                         <span class="badge ${e.badgeCls}">${esc(e.shortLabel)}</span>
-                        <span class="badge ${e.archived ? "badge-muted" : "badge-accent"}" style="font-size:10.5px;">${e.archived ? "ARCHIVE" : "ACTIVE · QRIS"}</span>
+                        <span class="badge ${e.archived ? "badge-muted" : "badge-success"}" style="font-size:10.5px;">${e.archived ? "HISTORIC" : "CURRENT · QRIS"}</span>
                       </div>
                       <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${esc(e.periodLabel)}</div>
                       <div style="font-size:12px;color:var(--text-secondary);line-height:1.35;">${esc(e.costRule)}</div>
