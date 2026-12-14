@@ -63,7 +63,7 @@ describe("zwush-admin UI custom controls constraint", () => {
         }
     });
 
-    it("configures Cloudflare Pages public/_headers matching PAGE_CSP and no-cache rules", () => {
+    it("configures Cloudflare public/_headers matching PAGE_CSP and no-cache rules", () => {
         const headersPath = path.join(import.meta.dir, "../public/_headers");
         expect(fs.existsSync(headersPath)).toBe(true);
 
