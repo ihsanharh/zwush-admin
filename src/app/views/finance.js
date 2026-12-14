@@ -627,7 +627,7 @@ function renderTransactionsTable(state, summary) {
                       ? `<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--text-muted);">No matching transactions in this range.</td></tr>`
                       : items
                             .map((tx) => {
-                                const useEraCost = tx.category === "HIVE" && (!tx.capitalCostIdr || tx.capitalCostIdr <= 0);
+                                const useEraCost = tx.category === "HIVE";
                                 const eraCost = useEraCost
                                     ? computeOrderCost(
                                           {

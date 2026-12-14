@@ -803,7 +803,7 @@ var qe=null;function mt(t){qe=typeof t==="function"?t:null}async function xe(t,e
               </tr>
             </thead>
             <tbody>
-              ${n.length===0?'<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--text-muted);">No matching transactions in this range.</td></tr>':n.map((o)=>{let c=o.category==="HIVE"&&(!o.capitalCostIdr||o.capitalCostIdr<=0)?X({id:o.orderId,createdAt:o.occurredAt,tokenCost:o.tokenCost,totalNominal:o.grossRevenue},i):null,d=c?c.cogsIdr:o.capitalCostIdr,p=c?c.profitIdr:o.profitIdr;return`
+              ${n.length===0?'<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--text-muted);">No matching transactions in this range.</td></tr>':n.map((o)=>{let c=o.category==="HIVE"?X({id:o.orderId,createdAt:o.occurredAt,tokenCost:o.tokenCost,totalNominal:o.grossRevenue},i):null,d=c?c.cogsIdr:o.capitalCostIdr,p=c?c.profitIdr:o.profitIdr;return`
                                   <tr>
                                     <td>
                                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -993,7 +993,7 @@ var qe=null;function mt(t){qe=typeof t==="function"?t:null}async function xe(t,e
           ${zt(a,t)}
         </div>
       </div>
-    `}async function Y(t,e={}){let n=await R("/api/orders?limit=1000",e);return t.state.orders=Array.isArray(n.orders)?n.orders:[],t.state.orders}function Mt(t){let{state:e}=t,n=Ee(e.orders),s=[{value:"ALL",label:`All (${e.orders.length})`},{value:"NEEDS_ACTION",label:`Needs Action (${n})`},{value:"PENDING_PAYMENT",label:"Pending"},{value:"PROCESSING",label:"Processing"},{value:"FAILED",label:"Failed"},{value:"REFUND_REQUESTED",label:"Refund Req"},{value:"SUCCESS",label:"Success"}],a=[{value:"NEEDS_FIRST",label:"Sort: Needs Action First"},{value:"NEWEST",label:"Sort: Newest First"},{value:"HIGHEST",label:"Sort: Highest Nominal"}];return`
+    `}async function Y(t,e={}){let n=await R("/api/orders?page=1&limit=100",e),s=Array.isArray(n.orders)?[...n.orders]:[],a=Math.min(20,Math.max(1,Number(n.pagination?.totalPages)||1));if(a>1){let r=[];for(let d=2;d<=a;d+=1)r.push(R(`/api/orders?page=${d}&limit=100`,e));let c=await Promise.all(r);for(let d of c)if(Array.isArray(d?.orders))s.push(...d.orders)}let i=new Set,o=[];for(let r of s){if(!r?.id||i.has(r.id))continue;i.add(r.id),o.push(r)}return t.state.orders=o,t.state.orders}function Mt(t){let{state:e}=t,n=Ee(e.orders),s=[{value:"ALL",label:`All (${e.orders.length})`},{value:"NEEDS_ACTION",label:`Needs Action (${n})`},{value:"PENDING_PAYMENT",label:"Pending"},{value:"PROCESSING",label:"Processing"},{value:"FAILED",label:"Failed"},{value:"REFUND_REQUESTED",label:"Refund Req"},{value:"SUCCESS",label:"Success"}],a=[{value:"NEEDS_FIRST",label:"Sort: Needs Action First"},{value:"NEWEST",label:"Sort: Newest First"},{value:"HIGHEST",label:"Sort: Highest Nominal"}];return`
       <div id="orders-view-root" style="display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>

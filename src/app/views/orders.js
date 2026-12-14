@@ -330,11 +330,36 @@ function renderOrdersSplitContent(state) {
 }
 
 /**
- * Loads up to 1,000 orders from zwush-core into shared dashboard state so all historical orders are accessible.
+ * Loads all orders from zwush-core using /api/orders?page=N&limit=100 (since zwush-core caps limit at 100).
  */
 export async function loadOrdersData(ctx, options = {}) {
-    const res = await apiGet("/api/orders?limit=1000", options);
-    ctx.state.orders = Array.isArray(res.orders) ? res.orders : [];
+    const first = await apiGet("/api/orders?page=1&limit=100", options);
+    const allOrders = Array.isArray(first.orders) ? [...first.orders] : [];
+    const totalPages = Math.min(20, Math.max(1, Number(first.pagination?.totalPages) || 1));
+
+    if (totalPages > 1) {
+        const pagePromises = [];
+        for (let page = 2; page <= totalPages; page += 1) {
+            pagePromises.push(apiGet(`/api/orders?page=${page}&limit=100`, options));
+        }
+        const rest = await Promise.all(pagePromises);
+        for (const res of rest) {
+            if (Array.isArray(res?.orders)) {
+                allOrders.push(...res.orders);
+            }
+        }
+    }
+
+    // Deduplicate by order ID while preserving newest-first order
+    const seen = new Set();
+    const deduped = [];
+    for (const order of allOrders) {
+        if (!order?.id || seen.has(order.id)) continue;
+        seen.add(order.id);
+        deduped.push(order);
+    }
+
+    ctx.state.orders = deduped;
     return ctx.state.orders;
 }
 

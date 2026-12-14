@@ -199,19 +199,36 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
 });
 
 describe("Orders full-history loader & pagination (src/app/views/orders.js)", () => {
-    it("requests /api/orders?limit=1000 instead of capping at 50 and renders era margins + Load More", async () => {
+    it("fetches all pages via /api/orders?page=N&limit=100 (working around zwush-core 100-row cap) and renders era margins + Load More", async () => {
         const requestedUrls: string[] = [];
         const fakeFetcher = async (url: string) => {
             requestedUrls.push(url);
-            return new Response(JSON.stringify({ success: true, orders: [] }), {
-                status: 200,
-                headers: { "Content-Type": "application/json" },
-            });
+            const pageMatch = url.match(/page=(\d+)/);
+            const page = pageMatch ? Number(pageMatch[1]) : 1;
+            const pageOrders =
+                page === 1
+                    ? [{ id: "ORD-P1-A" }, { id: "ORD-P1-B" }]
+                    : page === 2
+                    ? [{ id: "ORD-P2-A" }]
+                    : [{ id: "ORD-P3-A" }];
+            return new Response(
+                JSON.stringify({
+                    success: true,
+                    orders: pageOrders,
+                    pagination: { page, limit: 100, total: 262, totalPages: 3 },
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } }
+            );
         };
 
         const ctx = { state: { orders: [] as any[] } };
-        await loadOrdersData(ctx, { fetcher: fakeFetcher as typeof fetch });
-        expect(requestedUrls[0]).toBe("/api/orders?limit=1000");
+        const loaded = await loadOrdersData(ctx, { fetcher: fakeFetcher as typeof fetch });
+        expect(requestedUrls).toEqual([
+            "/api/orders?page=1&limit=100",
+            "/api/orders?page=2&limit=100",
+            "/api/orders?page=3&limit=100",
+        ]);
+        expect(loaded.map((o: any) => o.id)).toEqual(["ORD-P1-A", "ORD-P1-B", "ORD-P2-A", "ORD-P3-A"]);
 
         // 65 orders should render Load More (+15) and full All (65) count
         const manyOrders = Array.from({ length: 65 }, (_, i) => ({
