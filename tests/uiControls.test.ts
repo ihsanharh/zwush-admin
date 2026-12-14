@@ -50,6 +50,19 @@ describe("zwush-admin UI custom controls constraint", () => {
         expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i);
     });
 
+    it("excludes Referral tracker and NAME category from home.js, finance.js, and ledger.js", () => {
+        const viewPaths = ["home.js", "finance.js", "ledger.js"].map((name) =>
+            path.join(import.meta.dir, "../src/app/views", name)
+        );
+        for (const vp of viewPaths) {
+            const content = fs.readFileSync(vp, "utf8");
+            expect(content).not.toMatch(/\breferral/i);
+            expect(content).not.toMatch(/NAME-0001|Xbox Name|category:\s*["']NAME["']|"NAME"/);
+            expect(content).not.toMatch(/<select\b/i);
+            expect(content).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+        }
+    });
+
     it("configures Cloudflare Pages public/_headers matching PAGE_CSP and no-cache rules", () => {
         const headersPath = path.join(import.meta.dir, "../public/_headers");
         expect(fs.existsSync(headersPath)).toBe(true);

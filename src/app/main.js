@@ -1,9 +1,14 @@
 import { apiGet, apiPost, setUnauthorizedHandler } from "./api.js";
 import { brandMark, closeModal, esc, fmtNum, ICONS, showToast } from "./components.js";
 import { getTheme, initTheme, toggleTheme } from "./theme.js";
-import { renderHomeView } from "./views/home.js";
-import { renderFinanceView } from "./views/finance.js";
-import { renderLedgerView } from "./views/ledger.js";
+import { bindHomeView, renderHomeView } from "./views/home.js";
+import {
+    bindFinanceView,
+    loadFinanceSummary,
+    loadFinanceTransactions,
+    renderFinanceView,
+} from "./views/finance.js";
+import { bindLedgerView, loadLedgerData, renderLedgerView } from "./views/ledger.js";
 import { bindOrdersView, countOrdersNeedingAction, loadOrdersData, renderOrdersView } from "./views/orders.js";
 import { bindStoreView, loadStoreData, renderStoreView } from "./views/store.js";
 
@@ -43,6 +48,30 @@ const state = {
     pushSubscriptions: [],
     localPushEndpoint: null,
     pushBusy: false,
+
+    // Finance & Ledger state
+    financeRange: "all",
+    financeSummary: null,
+    financeLoading: false,
+    activeChartIdx: null,
+    calcTokenQty: 5,
+    priveMonth: "",
+    txCategoryFilter: "ALL",
+    txMethodFilter: "ALL",
+    txSearch: "",
+    txPage: 1,
+    txItems: [],
+    txPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
+    txLoading: false,
+    ledgerEntries: [],
+    ledgerPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
+    ledgerRates: null,
+    ledgerAccountFilter: "ALL",
+    ledgerTypeFilter: "ALL",
+    ledgerShowTryHistory: false,
+    ledgerSearch: "",
+    ledgerPage: 1,
+    ledgerLoading: false,
 };
 
 let activeViewCleanup = null;
@@ -80,15 +109,27 @@ async function refreshDashboardData({ quiet = false } = {}) {
     syncInFlight = (async () => {
         try {
             const tasks = [loadOrdersData(ctx)];
-            if (state.activeTab === "store" || state.activeTab === "home") {
+            if (state.activeTab === "store" || state.activeTab === "home" || state.accounts.length === 0) {
                 tasks.push(loadStoreData(ctx));
+            }
+            if (state.activeTab === "home" || state.activeTab === "finance") {
+                tasks.push(loadFinanceSummary(ctx));
+            }
+            if (state.activeTab === "finance") {
+                tasks.push(loadFinanceTransactions(ctx));
+            }
+            if (state.activeTab === "ledger") {
+                tasks.push(loadLedgerData(ctx));
             }
             await Promise.allSettled(tasks);
             lastSyncAtMs = Date.now();
             const activeEl = typeof document !== "undefined" ? document.activeElement : null;
             const isEditingInput =
                 activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA");
-            if (state.authenticated && !(quiet && isEditingInput)) {
+            const modalOpen =
+                typeof document !== "undefined" &&
+                document.getElementById("modal-root")?.classList.contains("is-open");
+            if (state.authenticated && !(quiet && (isEditingInput || modalOpen))) {
                 render();
             }
         } catch (err) {
@@ -220,8 +261,7 @@ async function submitPinLogin() {
         state.pinError = "";
         state.pinSubmitting = false;
         render();
-        await Promise.allSettled([loadOrdersData(ctx), loadStoreData(ctx)]);
-        lastSyncAtMs = Date.now();
+        await refreshDashboardData({ quiet: true });
         render();
         showToast("Zwush Vault unlocked", "success");
     } catch (err) {
@@ -322,8 +362,14 @@ function renderShell(root) {
       </div>
     `;
 
-    if (state.activeTab === "orders") {
+    if (state.activeTab === "home") {
+        activeViewCleanup = bindHomeView(root, ctx);
+    } else if (state.activeTab === "orders") {
         activeViewCleanup = bindOrdersView(root, ctx);
+    } else if (state.activeTab === "finance") {
+        activeViewCleanup = bindFinanceView(root, ctx);
+    } else if (state.activeTab === "ledger") {
+        activeViewCleanup = bindLedgerView(root, ctx);
     } else if (state.activeTab === "store") {
         activeViewCleanup = bindStoreView(root, ctx);
     }
@@ -535,8 +581,7 @@ async function bootstrap() {
     render();
 
     if (state.authenticated) {
-        await Promise.allSettled([loadOrdersData(ctx), loadStoreData(ctx)]);
-        lastSyncAtMs = Date.now();
+        await refreshDashboardData({ quiet: true });
         render();
     }
 

@@ -1,88 +1,475 @@
-import { esc, fmtNum, statusBadge } from "../components.js";
+import {
+    esc,
+    fmtNum,
+    fmtRp,
+    ICONS,
+    renderCustomSelect,
+    showToast,
+    statusBadge,
+    wireCustomSelects,
+} from "../components.js";
+import { bindSalesPerformanceCard, loadFinanceSummary, renderSalesPerformanceCard } from "./finance.js";
+import { openQuickLogModal } from "./ledger.js";
+import { countOrdersNeedingAction } from "./orders.js";
 
-/**
- * Renders the Home summary stub (full financial hero & charts arrive in Task 10).
- */
-export function renderHomeView(ctx) {
-    const { state } = ctx;
-    const activeAccounts = state.accounts.filter((a) => a.status === "ACTIVE");
-    const totalTokens = activeAccounts.reduce((sum, a) => sum + (Number(a.tokenBalance) || 0), 0);
-    const totalCostume = state.accounts.reduce(
-        (sum, a) =>
-            a.status === "ACTIVE" || (a.status === "DRAINED" && (Number(a.costumeTokens) || 0) > 0)
-                ? sum + (Number(a.costumeTokens) || 0)
-                : sum,
-        0
-    );
-    const actionCount = state.orders.filter((o) =>
-        ["FAILED", "INSUFFICIENT_TOKENS", "PENDING_PAYMENT", "REFUND_REQUESTED"].includes(o.status) ||
-        (Boolean(o.refundRequestedAt) && o.status !== "REFUNDED" && o.status !== "SUCCESS")
-    ).length;
+const DEFAULT_RATE_FALLBACK = {
+    brlRateIdr: 3120,
+    tryRateIdr: null,
+    minecoinRateIdr: 14.8,
+    tokenRateIdr: 1773.05,
+};
+
+function fmtRate(val) {
+    return Number(val || 0).toLocaleString("id-ID", {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+    });
+}
+
+function buildSparklineSvg(buckets = []) {
+    const vals = (Array.isArray(buckets) ? buckets : [])
+        .slice(-12)
+        .map((b) => Math.max(0, Number(b.revenue) || 0));
+
+    if (vals.length < 2) {
+        return `
+          <svg viewBox="0 0 260 64" style="width:100%;max-width:260px;height:60px;display:block;">
+            <line x1="8" y1="44" x2="252" y2="44" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.5"/>
+            <circle cx="252" cy="44" r="4" fill="var(--success)"/>
+          </svg>
+        `;
+    }
+
+    const maxVal = Math.max(1, ...vals);
+    const pts = vals.map((v, i) => {
+        const x = 8 + (i / (vals.length - 1)) * 244;
+        const y = 52 - (v / maxVal) * 40;
+        return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+    });
+    const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join(" ");
+    const areaPath = `${linePath} L252,58 L8,58 Z`;
+    const last = pts[pts.length - 1];
 
     return `
-      <div style="display:flex;flex-direction:column;gap:16px;">
-        <div class="surface hero-vault-glow" style="padding:20px;border-color:var(--border-strong);display:flex;flex-direction:column;gap:14px;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
-            <div>
-              <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--accent-text);">Zwush Vault Operations</div>
-              <h2 style="margin:4px 0 0;font-size:22px;font-weight:900;">Live Store Overview</h2>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" data-nav="orders" class="btn btn-primary btn-pill">Orders (${actionCount} Action)</button>
-              <button type="button" data-nav="store" class="btn btn-secondary btn-pill">Store &amp; Settings</button>
-            </div>
-          </div>
+      <svg viewBox="0 0 260 64" style="width:100%;max-width:260px;height:60px;display:block;">
+        <defs>
+          <linearGradient id="zwSparkArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.36"/>
+            <stop offset="100%" stop-color="var(--accent)" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <path d="${areaPath}" fill="url(#zwSparkArea)"/>
+        <path d="${linePath}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="${last.x}" cy="${last.y}" r="4" fill="var(--success)"/>
+      </svg>
+    `;
+}
 
-          <div class="grid-3">
-            <div class="recessed" style="padding:12px 14px;">
-              <div style="font-size:12px;color:var(--text-muted);">Active Gift Token Pool</div>
-              <div class="mono" style="font-size:22px;font-weight:900;color:var(--accent-text);margin-top:3px;">${fmtNum(totalTokens)} tok</div>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${activeAccounts.length} active account(s) &middot; ${fmtNum(totalCostume)} costume</div>
-            </div>
-            <div class="recessed" style="padding:12px 14px;">
-              <div style="font-size:12px;color:var(--text-muted);">Orders Needing Action</div>
-              <div class="mono" style="font-size:22px;font-weight:900;color:${actionCount > 0 ? "var(--warning)" : "var(--success)"};margin-top:3px;">${actionCount}</div>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Out of ${state.orders.length} recent orders</div>
-            </div>
-            <div class="recessed" style="padding:12px 14px;">
-              <div style="font-size:12px;color:var(--text-muted);">Store Maintenance</div>
-              <div style="margin-top:6px;">
-                ${state.maintenance?.active ? `<span class="badge badge-danger">ACTIVE</span>` : `<span class="badge badge-success">ONLINE</span>`}
-              </div>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">${esc(state.maintenance?.reason || "Storefront checkout accepting orders")}</div>
-            </div>
-          </div>
-        </div>
+function computePriceBreakdown(qty, tokenRateIdr) {
+    const cleanQty = Math.max(1, Math.min(500, Math.round(Number(qty) || 5)));
+    const finalPrice = cleanQty * 7000;
+    const specialPrice = Math.round(finalPrice * 0.9);
+    const capitalCost = Math.round(cleanQty * (Number(tokenRateIdr) || DEFAULT_RATE_FALLBACK.tokenRateIdr));
+    const estProfit = finalPrice - capitalCost;
+    const estMargin = finalPrice > 0 ? Math.round((estProfit / finalPrice) * 100) : 0;
+    return { cleanQty, finalPrice, specialPrice, capitalCost, estProfit, estMargin };
+}
 
-        <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
+function renderPriceBreakdownRows(calc) {
+    return `
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Final Price</span><strong>${fmtRp(calc.finalPrice)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Special Price (-10%)</span><strong style="color:var(--accent-text);">${fmtRp(calc.specialPrice)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Capital Cost</span><span>${fmtRp(calc.capitalCost)}</span></div>
+      <div style="display:flex;justify-content:space-between;padding-top:7px;border-top:1px solid var(--border);"><span style="font-family:var(--font-sans);font-weight:700;">Est. Net Profit</span><strong style="color:var(--success);">${fmtRp(calc.estProfit)} (${calc.estMargin}%)</strong></div>
+    `;
+}
+
+function computePriveSplit(monthlyMatrix, selectedMonth) {
+    const row =
+        (monthlyMatrix || []).find((m) => m.month === selectedMonth) ||
+        (monthlyMatrix || [])[0] ||
+        { month: "No Data", netProfit: 0 };
+    const net = Number(row.netProfit) || 0;
+    const prive70 = net > 0 ? Math.round(net * 0.7) : 0;
+    const retained30 = net - prive70;
+    return { month: row.month, net, prive70, retained30 };
+}
+
+function renderPriveResultsHtml(split) {
+    return `
+      <div class="recessed" style="padding:10px 12px;">
+        <div style="font-size:12px;color:var(--text-muted);">70% Withdrawable</div>
+        <div class="mono" style="font-size:15px;font-weight:900;color:var(--success);margin-top:2px;">${fmtRp(split.prive70)}</div>
+      </div>
+      <div class="recessed" style="padding:10px 12px;">
+        <div style="font-size:12px;color:var(--text-muted);">30% Retained Cash</div>
+        <div class="mono" style="font-size:15px;font-weight:900;color:var(--accent-text);margin-top:2px;">${fmtRp(split.retained30)}</div>
+      </div>
+    `;
+}
+
+function renderWalletsAndValuationSection(state, summary) {
+    const wallets =
+        summary?.accountWallets ||
+        (state.accounts || [])
+            .filter((a) => a.status !== "RETIRED" && a.status !== "BANNED")
+            .map((a) => ({
+                id: a.id,
+                gamertag: a.gamertag,
+                status: a.status,
+                brl: 0,
+                tryHist: 0,
+                minecoins: 0,
+                tokens: a.tokenBalance || 0,
+                costumeTokens: a.costumeTokens || 0,
+            }));
+
+    const wr = summary?.weightedRates || DEFAULT_RATE_FALLBACK;
+    const av = summary?.assetValuation || {
+        minecoinsCount: 0,
+        minecoinsIdr: 0,
+        tokensCount: wallets.reduce((s, w) => s + (Number(w.tokens) || 0), 0),
+        tokensIdr: 0,
+        brlCount: 0,
+        brlIdr: 0,
+        totalIdr: 0,
+    };
+
+    return `
+      <div class="grid-2">
+        <div style="display:flex;flex-direction:column;gap:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <h3 style="margin:0;font-size:15px;font-weight:800;">Gift Account Wallets</h3>
             <button type="button" data-nav="store" class="btn btn-sm btn-secondary">Manage Accounts</button>
           </div>
           ${
-              state.accounts.length === 0
-                  ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">No GiftAccounts found yet. Add an account in Store &amp; Settings.</div>`
-                  : `<div class="grid-2">
-                      ${state.accounts
-                          .filter((a) => a.status !== "RETIRED" && a.status !== "BANNED")
-                          .map(
-                              (a) => `
-                                <div class="recessed" style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
-                                  <div>
-                                    <div style="display:flex;align-items:center;gap:8px;">
-                                      <strong class="mono">${esc(a.gamertag)}</strong>
-                                      ${statusBadge(a.status)}
-                                    </div>
-                                    <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">${fmtNum(a.costumeTokens)} costume tokens</div>
+              wallets.length === 0
+                  ? `<div class="surface" style="padding:16px;font-size:12.5px;color:var(--text-muted);">No active GiftAccounts found. Link a Microsoft account in Store &amp; Settings.</div>`
+                  : wallets
+                        .map(
+                            (w) => `
+                              <div class="surface" style="padding:15px;">
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                                  <div style="display:flex;align-items:center;gap:8px;">
+                                    <strong class="mono" style="font-size:15px;">${esc(w.gamertag)}</strong>
+                                    ${statusBadge(w.status)}
                                   </div>
-                                  <strong class="mono" style="font-size:16px;color:var(--accent-text);">${fmtNum(a.tokenBalance)} tok</strong>
+                                  <span class="mono" style="font-size:12px;color:var(--text-muted);">
+                                    ${w.costumeTokens > 0 ? `${fmtNum(w.costumeTokens)} costume &middot; ` : ""}TRY Hist: ${fmtNum(w.tryHist)}
+                                  </span>
                                 </div>
-                              `
-                          )
-                          .join("")}
-                     </div>`
+                                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+                                  <div class="recessed" style="padding:10px;">
+                                    <div style="font-size:12px;color:var(--text-muted);">BRL Active</div>
+                                    <div class="mono" style="font-size:15px;font-weight:800;color:var(--success);margin-top:2px;">R$ ${esc(fmtRate(w.brl))}</div>
+                                  </div>
+                                  <div class="recessed" style="padding:10px;">
+                                    <div style="font-size:12px;color:var(--text-muted);">Minecoins</div>
+                                    <div class="mono" style="font-size:15px;font-weight:800;color:var(--warning);margin-top:2px;">${fmtNum(w.minecoins)}</div>
+                                  </div>
+                                  <div class="recessed" style="padding:10px;">
+                                    <div style="font-size:12px;color:var(--text-muted);">Gift Tokens</div>
+                                    <div class="mono" style="font-size:15px;font-weight:800;color:var(--accent-text);margin-top:2px;">${fmtNum(w.tokens)}</div>
+                                  </div>
+                                </div>
+                              </div>
+                            `
+                        )
+                        .join("")
           }
+        </div>
+
+        <div class="surface" style="padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Asset Valuation &amp; Weighted Rates</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Live inventory value formula from weighted ledger cost</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
+            <div class="recessed" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <span>Minecoins <span class="mono" style="color:var(--text-muted);">(${fmtNum(av.minecoinsCount)} &times; Rp ${esc(fmtRate(wr.minecoinRateIdr))})</span></span>
+              <strong class="mono">${fmtRp(av.minecoinsIdr)}</strong>
+            </div>
+            <div class="recessed" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <span>Gift Tokens <span class="mono" style="color:var(--text-muted);">(${fmtNum(av.tokensCount)} &times; Rp ${esc(fmtRate(wr.tokenRateIdr))})</span></span>
+              <strong class="mono" style="color:var(--accent-text);">${fmtRp(av.tokensIdr)}</strong>
+            </div>
+            <div class="recessed" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <span>BRL Active <span class="mono" style="color:var(--text-muted);">(R$ ${esc(fmtRate(av.brlCount))} &times; Rp ${esc(fmtRate(wr.brlRateIdr))})</span></span>
+              <strong class="mono" style="color:var(--success);">${fmtRp(av.brlIdr)}</strong>
+            </div>
+            <div class="recessed" style="padding:10px 12px;display:flex;justify-content:space-between;color:var(--text-muted);">
+              <span>TRY Rate (Archived History)</span>
+              <strong class="mono">${wr.tryRateIdr !== null && wr.tryRateIdr !== undefined ? `Rp ${esc(fmtRate(wr.tryRateIdr))}` : "Archived"}</strong>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid var(--border);">
+            <span style="font-weight:700;">Total Live Asset Value</span>
+            <strong class="mono" style="font-size:16px;color:var(--warning);">${fmtRp(av.totalIdr)}</strong>
+          </div>
         </div>
       </div>
     `;
+}
+
+function renderMatrixAndCalculatorsSection(state, summary) {
+    const matrix = summary?.monthlyMatrix || [];
+    const tokenRateIdr = summary?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
+    const calc = computePriceBreakdown(state.calcTokenQty, tokenRateIdr);
+    const priveSplit = computePriveSplit(matrix, state.priveMonth);
+    const monthOpts =
+        matrix.length > 0
+            ? matrix.map((m) => ({ value: m.month, label: `${m.month} · Net ${fmtRp(m.netProfit)}` }))
+            : [{ value: "", label: "No monthly history yet" }];
+
+    return `
+      <div class="grid-2">
+        <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:10px;">
+          <h3 style="margin:0;font-size:15px;font-weight:800;">Monthly Performance Matrix</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Month</th>
+                  <th class="num-right">Revenue</th>
+                  <th class="num-right">OP Cost</th>
+                  <th class="num-right">Net Profit</th>
+                  <th class="num-right">Margin</th>
+                </tr>
+              </thead>
+              <tbody class="mono">
+                ${
+                    matrix.length === 0
+                        ? `<tr><td colspan="5" style="padding:20px;text-align:center;color:var(--text-muted);font-family:var(--font-sans);">No monthly sales history yet.</td></tr>`
+                        : matrix
+                              .map(
+                                  (m) => `
+                                    <tr>
+                                      <td style="font-family:var(--font-sans);font-weight:700;">${esc(m.month)} (${fmtNum(m.sales)})</td>
+                                      <td class="num-right">${fmtRp(m.grossRevenue)}</td>
+                                      <td class="num-right" style="color:var(--danger);">${fmtRp(m.opCost)}</td>
+                                      <td class="num-right" style="color:${m.netProfit >= 0 ? "var(--success)" : "var(--danger)"};font-weight:800;">${fmtRp(m.netProfit)}</td>
+                                      <td class="num-right"><strong>${m.marginPercent}%</strong></td>
+                                    </tr>
+                                  `
+                              )
+                              .join("")
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div class="surface" style="padding:16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+              <h3 style="margin:0;font-size:14.5px;font-weight:800;">Price Calculator</h3>
+              <span class="badge badge-accent mono">Rp 7.000 / tok</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
+              <button type="button" data-qty-step="-1" class="btn btn-secondary" style="width:42px;padding:0;" aria-label="Decrease token quantity">-</button>
+              <input id="calc-token-qty" type="number" min="1" max="500" value="${calc.cleanQty}" class="field-input mono" style="text-align:center;font-weight:900;font-size:15px;" />
+              <button type="button" data-qty-step="1" class="btn btn-secondary" style="width:42px;padding:0;" aria-label="Increase token quantity">+</button>
+            </div>
+            <div id="price-calc-results" class="mono" style="display:flex;flex-direction:column;gap:7px;font-size:12.5px;">
+              ${renderPriceBreakdownRows(calc)}
+            </div>
+          </div>
+
+          <div class="surface" style="padding:16px;">
+            <h3 style="margin:0 0 10px;font-size:14.5px;font-weight:800;">Prive Calculator (70% / 30%)</h3>
+            ${renderCustomSelect({
+                id: "prive-month",
+                options: monthOpts,
+                value: priveSplit.month,
+                action: "set-prive-month",
+            })}
+            <div id="prive-calc-results" class="grid-2" style="margin-top:10px;gap:8px;">
+              ${renderPriveResultsHtml(priveSplit)}
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+}
+
+/**
+ * Renders the Zwush Vault Home dashboard with live Bank Balance, Net Worth, channels, performance chart, wallets, and calculators.
+ */
+export function renderHomeView(ctx) {
+    const { state } = ctx;
+    const summary = state.financeSummary;
+    const actionCount = countOrdersNeedingAction(state.orders || []);
+    const channels = summary?.channels || { QRIS: 0, DANA: 0, GOPAY: 0, BANK: 0 };
+
+    const channelCards = [
+        { name: "QRIS", tag: "Auto", amount: channels.QRIS || 0, color: "var(--text-primary)" },
+        { name: "DANA", tag: "Wallet", amount: channels.DANA || 0, color: "var(--text-primary)" },
+        { name: "GOPAY", tag: "Wallet", amount: channels.GOPAY || 0, color: "var(--text-primary)" },
+        { name: "BANK", tag: "Transfer", amount: channels.BANK || 0, color: "var(--text-primary)" },
+        { name: "Capital Injected", tag: "Equity", amount: summary?.capitalInjected || 0, color: "var(--text-primary)" },
+        { name: "Total Prive", tag: "Drawn", amount: summary?.totalWithdrawn || 0, color: "var(--warning)" },
+    ];
+
+    return `
+      <div id="home-view-root" style="display:flex;flex-direction:column;gap:16px;">
+        ${!summary ? `<div class="zwush-progress-track"><div class="zwush-progress-bar"></div></div>` : ""}
+        ${
+            actionCount > 0
+                ? `<div class="surface" style="padding:12px 14px;background:var(--warning-soft);border-color:var(--border-strong);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+                     <div style="display:flex;align-items:center;gap:8px;color:var(--warning);font-size:12.5px;font-weight:700;">
+                       ${ICONS.bell}
+                       <span>${actionCount} order(s) need attention (Failed, Refund Req, or Pending)</span>
+                     </div>
+                     <button type="button" data-nav="orders" class="btn btn-sm btn-primary btn-pill">Open Orders</button>
+                   </div>`
+                : ""
+        }
+
+        <!-- HERO VAULT CARD -->
+        <div class="surface hero-vault-glow" style="padding:20px;border-color:var(--border-strong);display:flex;flex-direction:column;gap:16px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;">
+            <div style="display:flex;flex-wrap:wrap;gap:22px;align-items:flex-end;">
+              <div>
+                <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--accent-text);">Bank / Cash Balance</div>
+                <div class="mono" style="font-size:30px;font-weight:900;margin-top:2px;letter-spacing:-0.02em;">${fmtRp(summary?.bankBalance || 0)}</div>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:700;color:var(--text-muted);">Business Net Worth</div>
+                <div class="mono" style="font-size:21px;font-weight:900;color:var(--success);margin-top:2px;">${fmtRp(summary?.netWorth || 0)}</div>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:700;color:var(--text-muted);">Asset Value</div>
+                <div class="mono" style="font-size:18px;font-weight:800;color:var(--warning);margin-top:2px;">${fmtRp(summary?.assetValuation?.totalIdr || 0)}</div>
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+              ${buildSparklineSvg(summary?.chartBuckets)}
+              <span class="mono" style="font-size:12px;color:var(--text-muted);">
+                Cashback &amp; Interest: <strong style="color:var(--success);">+${fmtRp(summary?.cashbackInterest || 0)}</strong>
+              </span>
+            </div>
+          </div>
+
+          <!-- Bank Channel & Capital Breakdown Strip -->
+          <div class="grid-6">
+            ${channelCards
+                .map(
+                    (c) => `
+                      <div class="recessed" style="padding:10px 12px;">
+                        <div style="font-size:11.5px;color:var(--text-muted);display:flex;justify-content:space-between;gap:6px;">
+                          <span>${esc(c.name)}</span>
+                          <span>${esc(c.tag)}</span>
+                        </div>
+                        <div class="mono" style="font-size:14px;font-weight:800;color:${c.color};margin-top:3px;">${fmtRp(c.amount)}</div>
+                      </div>
+                    `
+                )
+                .join("")}
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:12px;border-top:1px solid var(--border);">
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" data-open-quicklog="COIN_SALE" class="btn btn-sm btn-primary btn-pill">+ Coin Sale</button>
+              <button type="button" data-open-quicklog="FX_DEPOSIT" class="btn btn-sm btn-secondary btn-pill">+ Deposit BRL</button>
+              <button type="button" data-open-quicklog="TOKEN_CONVERT" class="btn btn-sm btn-secondary btn-pill">+ Buy Tokens</button>
+              <button type="button" data-open-quicklog="OP_COST" class="btn btn-sm btn-secondary btn-pill">+ OP / Prive</button>
+              <button type="button" data-open-quicklog="BANK_ADJUST" class="btn btn-sm btn-secondary btn-pill" style="border-color:var(--accent);color:var(--accent-text);">+ Reconcile Bank</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" id="btn-refresh-home" class="btn btn-sm btn-secondary btn-pill">
+                ${ICONS.refresh}<span>${state.financeLoading ? "Syncing..." : "Refresh"}</span>
+              </button>
+              <button type="button" data-nav="finance" class="btn btn-sm btn-ghost btn-pill">Full Finance &rarr;</button>
+            </div>
+          </div>
+        </div>
+
+        ${renderSalesPerformanceCard(ctx)}
+        ${renderWalletsAndValuationSection(state, summary)}
+        ${renderMatrixAndCalculatorsSection(state, summary)}
+      </div>
+    `;
+}
+
+/**
+ * Binds interactive events for the Home Vault view after render and returns a cleanup callback.
+ */
+export function bindHomeView(rootEl, ctx) {
+    const viewRoot = rootEl.querySelector("#home-view-root");
+    if (!viewRoot) return () => {};
+
+    bindSalesPerformanceCard(viewRoot, ctx);
+
+    const cleanupSelects = wireCustomSelects(viewRoot, (action, val) => {
+        if (action === "set-prive-month") {
+            ctx.state.priveMonth = val;
+            const split = computePriveSplit(ctx.state.financeSummary?.monthlyMatrix || [], val);
+            const resultsEl = viewRoot.querySelector("#prive-calc-results");
+            if (resultsEl) {
+                resultsEl.innerHTML = renderPriveResultsHtml(split);
+            }
+        }
+    });
+
+    viewRoot.querySelectorAll("[data-open-quicklog]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            openQuickLogModal(ctx, btn.getAttribute("data-open-quicklog"));
+        });
+    });
+
+    viewRoot.querySelector("#btn-refresh-home")?.addEventListener("click", async () => {
+        ctx.state.financeLoading = true;
+        try {
+            await loadFinanceSummary(ctx);
+            showToast("Vault summary synced", "success");
+        } catch (err) {
+            showToast(err?.message || "Failed syncing vault summary", "error");
+        } finally {
+            ctx.state.financeLoading = false;
+            ctx.render();
+        }
+    });
+
+    const updatePriceCalcDom = (nextQty) => {
+        const tokenRateIdr =
+            ctx.state.financeSummary?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
+        const calc = computePriceBreakdown(nextQty, tokenRateIdr);
+        ctx.state.calcTokenQty = calc.cleanQty;
+        const inputEl = viewRoot.querySelector("#calc-token-qty");
+        if (inputEl && Number(inputEl.value) !== calc.cleanQty) {
+            inputEl.value = String(calc.cleanQty);
+        }
+        const resultsEl = viewRoot.querySelector("#price-calc-results");
+        if (resultsEl) {
+            resultsEl.innerHTML = renderPriceBreakdownRows(calc);
+        }
+    };
+
+    viewRoot.querySelectorAll("[data-qty-step]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const step = Number(btn.getAttribute("data-qty-step")) || 0;
+            updatePriceCalcDom((Number(ctx.state.calcTokenQty) || 5) + step);
+        });
+    });
+
+    const qtyInput = viewRoot.querySelector("#calc-token-qty");
+    qtyInput?.addEventListener("input", (e) => {
+        const raw = Number(e.target.value);
+        if (!Number.isFinite(raw) || raw < 1) return;
+        const tokenRateIdr =
+            ctx.state.financeSummary?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
+        const calc = computePriceBreakdown(raw, tokenRateIdr);
+        ctx.state.calcTokenQty = calc.cleanQty;
+        const resultsEl = viewRoot.querySelector("#price-calc-results");
+        if (resultsEl) {
+            resultsEl.innerHTML = renderPriceBreakdownRows(calc);
+        }
+    });
+    qtyInput?.addEventListener("blur", () => {
+        updatePriceCalcDom(ctx.state.calcTokenQty);
+    });
+
+    return () => {
+        cleanupSelects();
+    };
 }

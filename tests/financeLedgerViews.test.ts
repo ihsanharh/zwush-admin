@@ -1,0 +1,537 @@
+import { describe, it, expect } from "bun:test";
+
+const SAMPLE_SUMMARY = {
+    bankBalance: 1828359,
+    channels: { QRIS: 1184359, DANA: 428000, GOPAY: 216000, BANK: 0 },
+    capitalInjected: 500000,
+    totalWithdrawn: 225202,
+    cashbackInterest: 1704,
+    weightedRates: {
+        brlRateIdr: 3120,
+        tryRateIdr: 407.82,
+        minecoinRateIdr: 14.8,
+        tokenRateIdr: 1773.05,
+    },
+    accountWallets: [
+        {
+            id: "acc-dyn-1",
+            gamertag: "VaultBotDyn77",
+            status: "ACTIVE",
+            brl: 45.5,
+            tryHist: 120,
+            minecoins: 2450,
+            tokens: 55,
+            costumeTokens: 3,
+        },
+    ],
+    assetValuation: {
+        minecoinsCount: 2450,
+        minecoinsIdr: 36260,
+        tokensCount: 55,
+        tokensIdr: 97518,
+        brlCount: 45.5,
+        brlIdr: 141960,
+        totalIdr: 275738,
+    },
+    netWorth: 2104097,
+    ratios: {
+        roi: 420.5,
+        capitalMultiplier: 4.66,
+        cashLiquidityRatio: 86.89,
+        aov: 48500,
+        grossMargin: 66.4,
+        netMargin: 63.8,
+    },
+    performance: {
+        range: "all",
+        label: "All Time",
+        grossRevenue: 4733410,
+        capitalCost: 1591837,
+        opCost: 121747,
+        grossProfit: 3141573,
+        netProfit: 3019826,
+        marginPercent: 63.8,
+        salesCount: 102,
+        aov: 46406,
+    },
+    chartBuckets: [
+        { label: "2026-11", revenue: 1850847, netProfit: 1271552, sales: 37 },
+        { label: "2026-12", revenue: 459000, netProfit: 319064, sales: 11 },
+    ],
+    monthlyMatrix: [
+        {
+            month: "2026-12",
+            grossRevenue: 459000,
+            capitalCost: 139936,
+            opCost: 0,
+            grossProfit: 319064,
+            netProfit: 319064,
+            sales: 11,
+            marginPercent: 69.51,
+        },
+    ],
+    categories: [
+        {
+            code: "HIVE",
+            label: "Hive Gifting",
+            salesCount: 93,
+            grossRevenue: 3882310,
+            capitalCost: 1310435,
+            grossProfit: 2571875,
+            marginPercent: 66.25,
+            revenueSharePercent: 82.02,
+        },
+        {
+            code: "COIN",
+            label: "Minecoin",
+            salesCount: 9,
+            grossRevenue: 851100,
+            capitalCost: 281402,
+            grossProfit: 569698,
+            marginPercent: 66.94,
+            revenueSharePercent: 17.98,
+        },
+    ],
+    opExpenses: {
+        totalIdr: 121747,
+        opCostIdr: 105097,
+        giveawayIdr: 16650,
+        giveawayTokensBurned: 9,
+        tokenWriteOffCount: 1,
+        tokenWriteOffTokens: 4,
+        tokenWriteOffIdr: 7092,
+        items: [
+            {
+                id: "exp-1",
+                occurredAt: "2026-12-10T10:00:00.000Z",
+                type: "OP_COST",
+                description: "Proxy Renewal",
+                accountName: "VaultBotDyn77",
+                paymentChannel: "BANK",
+                cashOut: 105097,
+                tokensOut: 0,
+                capitalCostIdr: 0,
+                costIdr: 105097,
+                recipient: null,
+            },
+        ],
+    },
+};
+
+function makeState(overrides = {}) {
+    return {
+        orders: [
+            {
+                id: "ORD-ACT1",
+                status: "FAILED",
+                gamertag: "Player1",
+                itemName: "Hive+ Rank",
+                totalNominal: 79000,
+                createdAt: "2026-12-14T08:00:00.000Z",
+            },
+        ],
+        accounts: [
+            {
+                id: "acc-dyn-1",
+                gamertag: "VaultBotDyn77",
+                status: "ACTIVE",
+                tokenBalance: 55,
+                costumeTokens: 3,
+                lastSyncedAt: "2026-12-14T09:00:00.000Z",
+            },
+            {
+                id: "acc-ban-1",
+                gamertag: "BannedBotOld",
+                status: "BANNED",
+                tokenBalance: 0,
+                costumeTokens: 0,
+                lastSyncedAt: "2026-12-01T09:00:00.000Z",
+            },
+        ],
+        maintenance: { active: false, reason: null },
+        financeRange: "all",
+        financeSummary: SAMPLE_SUMMARY,
+        financeLoading: false,
+        activeChartIdx: 1,
+        calcTokenQty: 5,
+        priveMonth: "2026-12",
+        txCategoryFilter: "ALL",
+        txMethodFilter: "ALL",
+        txSearch: "",
+        txPage: 1,
+        txItems: [
+            {
+                id: "COIN-ABCDEF12",
+                orderId: "COIN-ABCDEF12",
+                category: "COIN",
+                occurredAt: "2026-12-13T14:00:00.000Z",
+                buyer: "uuchi2246",
+                recipient: "uuchi2246",
+                itemName: "1020 Minecoins",
+                accountName: "VaultBotDyn77",
+                paymentChannel: "QRIS",
+                grossRevenue: 80100,
+                capitalCostIdr: 49000,
+                profitIdr: 31100,
+                tokenCost: 0,
+                minecoinsOut: 1020,
+                ledgerEntryId: "led-coin-1",
+            },
+        ],
+        txPagination: { page: 1, limit: 25, total: 1, totalPages: 1 },
+        ledgerEntries: [
+            {
+                id: "led-hive-1",
+                occurredAt: "2026-12-13T12:00:00.000Z",
+                type: "HIVE_SALE",
+                description: "Hive+ Rank -> Steve (ORD-123)",
+                orderId: "ORD-123",
+                accountName: "VaultBotDyn77",
+                paymentChannel: "QRIS",
+                cashIn: 79124,
+                cashOut: 0,
+                fxCurrency: null,
+                fxIn: 0,
+                fxOut: 0,
+                minecoinsIn: 0,
+                minecoinsOut: 0,
+                tokensIn: 0,
+                tokensOut: 11,
+            },
+            {
+                id: "led-manual-1",
+                occurredAt: "2026-12-12T10:00:00.000Z",
+                type: "TOKEN_WRITE_OFF",
+                description: "Banned account write-off",
+                orderId: null,
+                accountName: "BannedBotOld",
+                paymentChannel: null,
+                cashIn: 0,
+                cashOut: 0,
+                fxCurrency: null,
+                fxIn: 0,
+                fxOut: 0,
+                minecoinsIn: 0,
+                minecoinsOut: 0,
+                tokensIn: 0,
+                tokensOut: 4,
+            },
+        ],
+        ledgerPagination: { page: 1, limit: 25, total: 2, totalPages: 1 },
+        ledgerRates: SAMPLE_SUMMARY.weightedRates,
+        ledgerAccountFilter: "ALL",
+        ledgerTypeFilter: "ALL",
+        ledgerShowTryHistory: false,
+        ledgerSearch: "",
+        ledgerPage: 1,
+        ...overrides,
+    };
+}
+
+describe("Home Vault view (src/app/views/home.js)", () => {
+    it("renders live Bank Balance, Net Worth, channels, performance switcher + SVG chart, dynamic wallets, valuation math, matrix, and calculators", async () => {
+        const { renderHomeView } = await import("../src/app/views/home.js");
+        const html = renderHomeView({ state: makeState() });
+
+        // Hero Vault card
+        expect(html).toContain("Bank / Cash Balance");
+        expect(html).toContain("Business Net Worth");
+        expect(html).toContain("Asset Value");
+        expect(html).toContain("1.828.359");
+        expect(html).toContain("2.104.097");
+        expect(html).toContain("275.738");
+        expect(html).toContain("QRIS");
+        expect(html).toContain("DANA");
+        expect(html).toContain("GOPAY");
+        expect(html).toContain("BANK");
+        expect(html).toContain("Capital Injected");
+        expect(html).toContain("Total Prive");
+        expect(html).toContain("Reconcile Bank");
+        expect(html).toContain("1.704");
+
+        // Sales Performance switcher & SVG chart
+        expect(html).toContain('data-set-range="day"');
+        expect(html).toContain('data-set-range="week"');
+        expect(html).toContain('data-set-range="month"');
+        expect(html).toContain('data-set-range="year"');
+        expect(html).toContain('data-set-range="all"');
+        expect(html).toContain("<svg");
+        expect(html).toContain('data-chart-idx="0"');
+        expect(html).toContain("4.733.410");
+
+        // Dynamic account wallet + asset valuation + monthly matrix + calculators
+        expect(html).toContain("VaultBotDyn77");
+        expect(html).toContain("45,5");
+        expect(html).toContain("2.450");
+        expect(html).toContain("2026-12");
+        expect(html).toContain("Price Calculator");
+        expect(html).toContain('data-qty-step="-1"');
+        expect(html).toContain('data-qty-step="1"');
+        expect(html).toContain("Prive Calculator");
+        expect(html).toContain('data-zw-select="prive-month"');
+
+        // Strictly zero native controls
+        expect(html).not.toMatch(/<select\b/i);
+        expect(html).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+    });
+});
+
+describe("Finance Suite view (src/app/views/finance.js)", () => {
+    it("loads summary and transactions with exact query params and renders ratios, HIVE/COIN categories only, OP/Giveaways, and tx log", async () => {
+        const { loadFinanceSummary, loadFinanceTransactions, renderFinanceView } = await import(
+            "../src/app/views/finance.js"
+        );
+
+        const requestedUrls: string[] = [];
+        const fakeFetcher = async (url: string) => {
+            requestedUrls.push(url);
+            if (url.includes("/api/admin/finance/summary")) {
+                return new Response(JSON.stringify({ success: true, summary: SAMPLE_SUMMARY }), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" },
+                });
+            }
+            return new Response(
+                JSON.stringify({
+                    success: true,
+                    items: makeState().txItems,
+                    pagination: { page: 1, limit: 25, total: 1, totalPages: 1 },
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+        };
+
+        const ctx = {
+            state: makeState({
+                financeRange: "month",
+                txCategoryFilter: "COIN",
+                txMethodFilter: "DANA",
+                txSearch: "uuchi",
+                txPage: 2,
+            }),
+        };
+
+        await loadFinanceSummary(ctx, { fetcher: fakeFetcher as typeof fetch });
+        await loadFinanceTransactions(ctx, { fetcher: fakeFetcher as typeof fetch });
+
+        expect(requestedUrls[0]).toBe("/api/admin/finance/summary?range=month");
+        expect(requestedUrls[1]).toContain("/api/admin/finance/transactions?");
+        expect(requestedUrls[1]).toContain("range=month");
+        expect(requestedUrls[1]).toContain("category=COIN");
+        expect(requestedUrls[1]).toContain("method=DANA");
+        expect(requestedUrls[1]).toContain("search=uuchi");
+        expect(requestedUrls[1]).toContain("page=2");
+
+        const html = renderFinanceView({ state: makeState() });
+        expect(html).toContain("Investment &amp; Efficiency Ratios");
+        expect(html).toContain("420.5%");
+        expect(html).toContain("4.66x");
+        expect(html).toContain("Hive Gifting");
+        expect(html).toContain("Minecoin");
+        expect(html).toContain("Proxy Renewal");
+        expect(html).toContain("9 tok");
+        expect(html).toContain("COIN-ABCDEF12");
+        expect(html).toContain('data-zw-select="tx-method"');
+        expect(html).toContain('data-pill-action="tx-category"');
+
+        // Zero referrals and zero NAME category
+        expect(html).not.toMatch(/referral/i);
+        expect(html).not.toContain('data-pill-val="NAME"');
+        expect(html).not.toContain("Xbox Name");
+        expect(html).not.toMatch(/<select\b/i);
+        expect(html).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+    });
+});
+
+describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", () => {
+    it("loads ledger with account/type/showTryHistory/search params, renders dynamic filter controls, and guards delete on auto HIVE_SALE rows", async () => {
+        const { loadLedgerData, renderLedgerView } = await import("../src/app/views/ledger.js");
+
+        const requestedUrls: string[] = [];
+        const fakeFetcher = async (url: string) => {
+            requestedUrls.push(url);
+            return new Response(
+                JSON.stringify({
+                    success: true,
+                    entries: makeState().ledgerEntries,
+                    pagination: { page: 1, limit: 25, total: 2, totalPages: 1 },
+                    rates: SAMPLE_SUMMARY.weightedRates,
+                }),
+                { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+        };
+
+        const ctx = {
+            state: makeState({
+                ledgerAccountFilter: "VaultBotDyn77",
+                ledgerTypeFilter: "TOKEN_WRITE_OFF",
+                ledgerShowTryHistory: true,
+                ledgerSearch: "banned",
+                ledgerPage: 1,
+            }),
+        };
+        await loadLedgerData(ctx, { fetcher: fakeFetcher as typeof fetch });
+
+        expect(requestedUrls[0]).toContain("/api/admin/ledger?");
+        expect(requestedUrls[0]).toContain("account=VaultBotDyn77");
+        expect(requestedUrls[0]).toContain("type=TOKEN_WRITE_OFF");
+        expect(requestedUrls[0]).toContain("showTryHistory=true");
+        expect(requestedUrls[0]).toContain("search=banned");
+
+        const html = renderLedgerView({ state: makeState() });
+        expect(html).toContain('data-zw-select="ledger-account"');
+        expect(html).toContain("VaultBotDyn77");
+        expect(html).toContain("Show TRY History");
+        expect(html).toContain('role="switch"');
+        expect(html).toContain("Banned / Write-Off");
+        expect(html).toContain('data-pill-val="TOKEN_WRITE_OFF"');
+        // Manual entry can be deleted; auto HIVE_SALE must not render delete button
+        expect(html).toContain('data-ledger-del="led-manual-1"');
+        expect(html).not.toContain('data-ledger-del="led-hive-1"');
+        expect(html).not.toMatch(/<select\b/i);
+        expect(html).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+    });
+
+    it("supports all 9 Quick Log modes, 1-tap presets, and optional backdate ISO payload construction", async () => {
+        const {
+            QUICK_LOG_MODES,
+            MINECOIN_PRESETS,
+            TOKEN_PRESETS,
+            buildQuickLogPayload,
+            renderQuickLogModalHtml,
+        } = await import("../src/app/views/ledger.js");
+
+        expect(QUICK_LOG_MODES.map((m: any) => m.label)).toEqual([
+            "Coin Sale",
+            "BRL Deposit",
+            "Buy Minecoins",
+            "Buy Tokens",
+            "Giveaway",
+            "OP Cost",
+            "Prive",
+            "Cashback / Bank Adjust",
+            "Token Write-Off",
+        ]);
+
+        expect(MINECOIN_PRESETS.map((p: any) => p.label)).toEqual([
+            "49K / 1,020 MC",
+            "70K / 1,720 MC",
+            "40K / 320 MC",
+            "BRL 3,500 MC",
+        ]);
+
+        expect(TOKEN_PRESETS.map((p: any) => p.label)).toEqual([
+            "1 tok / 160 MC",
+            "5 tok / 745 MC",
+            "10 tok / 1,340 MC",
+            "20 tok / 2,635 MC",
+            "50 tok / 5,990 MC",
+        ]);
+
+        const tokModalHtml = renderQuickLogModalHtml({
+            mode: "TOKEN_CONVERT",
+            accounts: makeState().accounts,
+            accountName: "VaultBotDyn77",
+            paymentChannel: "QRIS",
+            adjustKind: "CASHBACK_INTEREST",
+            backdate: "2026-12-10",
+            rates: SAMPLE_SUMMARY.weightedRates,
+        });
+        expect(tokModalHtml).toContain("1 tok / 160 MC");
+        expect(tokModalHtml).toContain("5 tok / 745 MC");
+        expect(tokModalHtml).toContain("10 tok / 1,340 MC");
+        expect(tokModalHtml).toContain("20 tok / 2,635 MC");
+        expect(tokModalHtml).toContain("50 tok / 5,990 MC");
+        expect(tokModalHtml).toContain('type="date"');
+        expect(tokModalHtml).toContain("VaultBotDyn77");
+        expect(tokModalHtml).not.toMatch(/<select\b/i);
+        expect(tokModalHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+
+        for (const mcMode of ["COIN_SALE", "MINECOIN_BUY"]) {
+            const mcModalHtml = renderQuickLogModalHtml({
+                mode: mcMode,
+                accounts: makeState().accounts,
+                accountName: "VaultBotDyn77",
+                paymentChannel: "QRIS",
+                adjustKind: "CASHBACK_INTEREST",
+                backdate: "",
+                rates: SAMPLE_SUMMARY.weightedRates,
+            });
+            expect(mcModalHtml).toContain("49K / 1,020 MC");
+            expect(mcModalHtml).toContain("70K / 1,720 MC");
+            expect(mcModalHtml).toContain("40K / 320 MC");
+            expect(mcModalHtml).toContain("BRL 3,500 MC");
+        }
+
+        const coinPayload = buildQuickLogPayload("COIN_SALE", {
+            buyer: "uuchi2246",
+            itemName: "1020 Minecoins",
+            cashIn: 80100,
+            cashOut: 49000,
+            minecoinsIn: 1020,
+            minecoinsOut: 1020,
+            paymentChannel: "QRIS",
+            accountName: "__NONE__",
+            backdate: "",
+        });
+        expect(coinPayload.type).toBe("COIN_SALE");
+        expect(coinPayload.accountName).toBeNull();
+        expect(coinPayload.cashIn).toBe(80100);
+        expect(coinPayload.cashOut).toBe(49000);
+
+        const brlPayload = buildQuickLogPayload("FX_DEPOSIT", {
+            fxIn: 50.5,
+            cashOut: 157560,
+            accountName: "VaultBotDyn77",
+            paymentChannel: "BANK",
+            description: "DEPOSIT BRL",
+        });
+        expect(brlPayload.type).toBe("FX_DEPOSIT");
+        expect(brlPayload.fxCurrency).toBe("BRL");
+        expect(brlPayload.fxIn).toBe(50.5);
+
+        const mcBuyPayload = buildQuickLogPayload("MINECOIN_BUY", {
+            minecoinsIn: 3500,
+            fxOut: 60,
+            cashOut: 0,
+            accountName: "VaultBotDyn77",
+            description: "Buy 3,500 Minecoins (BRL)",
+        });
+        expect(mcBuyPayload.type).toBe("MINECOIN_BUY");
+        expect(mcBuyPayload.fxCurrency).toBe("BRL");
+        expect(mcBuyPayload.fxOut).toBe(60);
+
+        const bankOutPayload = buildQuickLogPayload("BANK_ADJUST", {
+            adjustKind: "BANK_OUT",
+            amount: 5000,
+            description: "Bank Fee",
+            paymentChannel: "BANK",
+        });
+        expect(bankOutPayload.type).toBe("BANK_ADJUSTMENT");
+        expect(bankOutPayload.cashOut).toBe(5000);
+        expect(bankOutPayload.cashIn).toBe(0);
+
+        const payloadWithBackdate = buildQuickLogPayload("TOKEN_CONVERT", {
+            description: "50 gift tokens",
+            accountName: "VaultBotDyn77",
+            tokensIn: 50,
+            minecoinsOut: 5990,
+            backdate: "2026-12-10",
+        });
+        expect(payloadWithBackdate.type).toBe("TOKEN_CONVERT");
+        expect(payloadWithBackdate.tokensIn).toBe(50);
+        expect(payloadWithBackdate.minecoinsOut).toBe(5990);
+        expect(payloadWithBackdate.accountName).toBe("VaultBotDyn77");
+        expect(payloadWithBackdate.occurredAt).toBe(new Date("2026-12-10T12:00:00+07:00").toISOString());
+
+        const payloadWithoutBackdate = buildQuickLogPayload("TOKEN_WRITE_OFF", {
+            description: "Account banned",
+            accountName: "BannedBotOld",
+            tokensOut: 4,
+            backdate: "",
+        });
+        expect(payloadWithoutBackdate.type).toBe("TOKEN_WRITE_OFF");
+        expect(payloadWithoutBackdate.tokensOut).toBe(4);
+        expect(payloadWithoutBackdate.occurredAt).toBeUndefined();
+    });
+});

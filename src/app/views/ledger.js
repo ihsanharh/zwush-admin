@@ -1,23 +1,1160 @@
+import { apiDelete, apiGet, apiPost } from "../api.js";
+import {
+    closeModal,
+    esc,
+    fmtDateTime,
+    fmtNum,
+    fmtRp,
+    ICONS,
+    openConfirmModal,
+    openModal,
+    renderCustomSelect,
+    renderCustomSwitch,
+    renderPillGroup,
+    showToast,
+    wireCustomSelects,
+    wirePillGroup,
+} from "../components.js";
+
+const AUTO_ORDER_TYPES = new Set(["HIVE_SALE", "REFUND_REVERSAL"]);
+
+export const QUICK_LOG_MODES = [
+    { id: "COIN_SALE", label: "Coin Sale" },
+    { id: "FX_DEPOSIT", label: "BRL Deposit" },
+    { id: "MINECOIN_BUY", label: "Buy Minecoins" },
+    { id: "TOKEN_CONVERT", label: "Buy Tokens" },
+    { id: "GIVEAWAY", label: "Giveaway" },
+    { id: "OP_COST", label: "OP Cost" },
+    { id: "PRIVE", label: "Prive" },
+    { id: "BANK_ADJUST", label: "Cashback / Bank Adjust" },
+    { id: "TOKEN_WRITE_OFF", label: "Token Write-Off" },
+];
+
+export const MINECOIN_PRESETS = [
+    { id: "mc_1020", label: "49K / 1,020 MC", minecoins: 1020, idrCost: 49000, fxOut: 0, itemName: "1020 Minecoins" },
+    { id: "mc_1720", label: "70K / 1,720 MC", minecoins: 1720, idrCost: 70000, fxOut: 0, itemName: "1720 Minecoins" },
+    { id: "mc_320", label: "40K / 320 MC", minecoins: 320, idrCost: 40000, fxOut: 0, itemName: "320 Minecoins" },
+    { id: "mc_brl_3500", label: "BRL 3,500 MC", minecoins: 3500, idrCost: 0, fxOut: 60, itemName: "3500 Minecoins" },
+];
+
+export const TOKEN_PRESETS = [
+    { id: "tok_1", label: "1 tok / 160 MC", tokens: 1, minecoinsOut: 160, description: "1 gift token" },
+    { id: "tok_5", label: "5 tok / 745 MC", tokens: 5, minecoinsOut: 745, description: "5 gift tokens" },
+    { id: "tok_10", label: "10 tok / 1,340 MC", tokens: 10, minecoinsOut: 1340, description: "10 gift tokens" },
+    { id: "tok_20", label: "20 tok / 2,635 MC", tokens: 20, minecoinsOut: 2635, description: "20 gift tokens" },
+    { id: "tok_50", label: "50 tok / 5,990 MC", tokens: 50, minecoinsOut: 5990, description: "50 gift tokens" },
+];
+
+const MODE_ALIASES = {
+    coin: "COIN_SALE",
+    brl: "FX_DEPOSIT",
+    buy_mc: "MINECOIN_BUY",
+    buy_tok: "TOKEN_CONVERT",
+    giveaway: "GIVEAWAY",
+    op: "OP_COST",
+    prive: "PRIVE",
+    cashback: "BANK_ADJUST",
+    writeoff: "TOKEN_WRITE_OFF",
+};
+
+const CHANNEL_OPTIONS = [
+    { value: "QRIS", label: "QRIS" },
+    { value: "DANA", label: "DANA" },
+    { value: "GOPAY", label: "GOPAY" },
+    { value: "BANK", label: "BANK" },
+];
+
+const ADJUST_KIND_OPTIONS = [
+    { value: "CASHBACK_INTEREST", label: "Cashback / Interest (+)" },
+    { value: "BANK_IN", label: "Bank Adjust (+)" },
+    { value: "BANK_OUT", label: "Bank Adjust (-)" },
+    { value: "CAPITAL_INJECTION", label: "Capital Injection (+)" },
+];
+
+const LEDGER_TYPE_FILTERS = [
+    { value: "ALL", label: "All Entries" },
+    { value: "TOKEN_WRITE_OFF", label: "Banned / Write-Off" },
+    { value: "COIN_SALE", label: "Coin Sales" },
+    { value: "FX_DEPOSIT,MINECOIN_BUY,TOKEN_CONVERT", label: "FX & Stock" },
+    { value: "OP_COST,GIVEAWAY,PRIVE", label: "Expenses & Prive" },
+];
+
+const ENTRY_TYPE_BADGE = {
+    HIVE_SALE: { label: "HIVE SALE", cls: "badge-accent" },
+    COIN_SALE: { label: "COIN SALE", cls: "badge-success" },
+    FX_DEPOSIT: { label: "FX DEPOSIT", cls: "badge-accent" },
+    MINECOIN_BUY: { label: "BUY MC", cls: "badge-warning" },
+    TOKEN_CONVERT: { label: "BUY TOK", cls: "badge-accent" },
+    GIVEAWAY: { label: "GIVEAWAY", cls: "badge-warning" },
+    OP_COST: { label: "OP COST", cls: "badge-danger" },
+    PRIVE: { label: "PRIVE", cls: "badge-warning" },
+    CAPITAL_INJECTION: { label: "CAPITAL IN", cls: "badge-success" },
+    CASHBACK_INTEREST: { label: "CASHBACK", cls: "badge-success" },
+    BANK_ADJUSTMENT: { label: "BANK ADJ", cls: "badge-muted" },
+    TOKEN_WRITE_OFF: { label: "WRITE-OFF", cls: "badge-danger" },
+    REFUND_REVERSAL: { label: "REFUND", cls: "badge-danger" },
+};
+
+function toInt(value) {
+    const n = Math.round(Number(value) || 0);
+    return n > 0 ? n : 0;
+}
+
+function toFloat(value) {
+    const n = Number(value) || 0;
+    return n > 0 ? Math.round(n * 100) / 100 : 0;
+}
+
+function fmtSigned(val, formatter) {
+    if (!val) return "-";
+    return `${val > 0 ? "+" : "-"}${formatter(Math.abs(val))}`;
+}
+
+export function normalizeQuickLogMode(rawMode) {
+    if (!rawMode) return "COIN_SALE";
+    if (QUICK_LOG_MODES.some((m) => m.id === rawMode)) return rawMode;
+    return MODE_ALIASES[String(rawMode).toLowerCase()] || "COIN_SALE";
+}
+
+function buildDynamicAccountOptions(accounts = [], wallets = [], mode = "filter") {
+    const byTag = new Map();
+    for (const acc of [...accounts, ...wallets]) {
+        const tag = String(acc?.gamertag || "").trim();
+        if (!tag || byTag.has(tag.toLowerCase())) continue;
+        byTag.set(tag.toLowerCase(), {
+            gamertag: tag,
+            status: String(acc?.status || "ACTIVE").toUpperCase(),
+        });
+    }
+
+    const sorted = Array.from(byTag.values()).sort((a, b) => {
+        const archA = a.status === "RETIRED" || a.status === "BANNED" ? 1 : 0;
+        const archB = b.status === "RETIRED" || b.status === "BANNED" ? 1 : 0;
+        if (archA !== archB) return archA - archB;
+        return a.gamertag.localeCompare(b.gamertag);
+    });
+
+    const opts =
+        mode === "filter"
+            ? [{ value: "ALL", label: "Account: All Accounts" }]
+            : [{ value: "__NONE__", label: "General / Bank (No Account)" }];
+
+    for (const item of sorted) {
+        const isArchived = item.status === "RETIRED" || item.status === "BANNED";
+        opts.push({
+            value: item.gamertag,
+            label:
+                mode === "filter"
+                    ? `Account: ${item.gamertag}${isArchived ? ` (${item.status})` : ""}`
+                    : `${item.gamertag}${isArchived ? ` (${item.status})` : ""}`,
+        });
+    }
+    return opts;
+}
+
+function resolveOptionalOccurredAt(backdate) {
+    const raw = String(backdate || "").trim();
+    if (!raw) return undefined;
+    const isoCandidate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00+07:00` : raw;
+    const parsed = new Date(isoCandidate);
+    if (Number.isNaN(parsed.getTime())) {
+        throw new Error("Invalid backdate selected");
+    }
+    return parsed.toISOString();
+}
+
+function cleanAccountName(accountName) {
+    const clean = String(accountName || "").trim();
+    if (!clean || clean === "__NONE__" || clean === "ALL" || clean === "-") {
+        return null;
+    }
+    return clean;
+}
+
 /**
- * Renders the Inventory & Cash Ledger view stub (full double-entry ledger arrives in Task 10).
+ * Builds the exact JSON payload expected by POST /api/admin/ledger for any Quick Log mode.
  */
-export function renderLedgerView() {
+export function buildQuickLogPayload(mode, values = {}) {
+    const normalizedMode = normalizeQuickLogMode(mode);
+    const occurredAt = resolveOptionalOccurredAt(values.backdate);
+    const accountName = cleanAccountName(values.accountName);
+    const channel = values.paymentChannel ? String(values.paymentChannel).toUpperCase() : null;
+    const base = occurredAt ? { occurredAt } : {};
+
+    switch (normalizedMode) {
+        case "COIN_SALE": {
+            const itemName = String(values.itemName || "").trim() || "Minecoins";
+            const buyer = String(values.buyer || "").trim() || null;
+            const recipient = String(values.recipient || "").trim() || buyer;
+            const cashIn = toInt(values.cashIn);
+            const cashOut = toInt(values.cashOut);
+            const minecoinsIn = toInt(values.minecoinsIn);
+            const minecoinsOut = toInt(values.minecoinsOut);
+            const explicitCost = toInt(values.capitalCostIdr);
+            const desc = String(values.description || "").trim() || `${itemName}${buyer ? ` -> ${buyer}` : ""}`;
+            return {
+                ...base,
+                type: "COIN_SALE",
+                description: desc,
+                buyer,
+                recipient,
+                itemName,
+                accountName,
+                paymentChannel: channel || "QRIS",
+                cashIn,
+                cashOut,
+                minecoinsIn,
+                minecoinsOut,
+                ...(cashOut === 0 && explicitCost > 0 ? { capitalCostIdr: explicitCost } : {}),
+            };
+        }
+
+        case "FX_DEPOSIT": {
+            const fxIn = toFloat(values.fxIn);
+            const cashOut = toInt(values.cashOut);
+            const desc = String(values.description || "").trim() || `DEPOSIT BRL (R$ ${fxIn})`;
+            return {
+                ...base,
+                type: "FX_DEPOSIT",
+                description: desc,
+                accountName,
+                paymentChannel: channel || "BANK",
+                fxCurrency: "BRL",
+                fxIn,
+                cashOut,
+            };
+        }
+
+        case "MINECOIN_BUY": {
+            const minecoinsIn = toInt(values.minecoinsIn);
+            const fxOut = toFloat(values.fxOut);
+            const cashOut = toInt(values.cashOut);
+            const desc = String(values.description || "").trim() || `Buy ${fmtNum(minecoinsIn)} Minecoins`;
+            return {
+                ...base,
+                type: "MINECOIN_BUY",
+                description: desc,
+                accountName,
+                minecoinsIn,
+                cashOut,
+                fxCurrency: fxOut > 0 ? "BRL" : null,
+                fxOut,
+            };
+        }
+
+        case "TOKEN_CONVERT": {
+            const tokensIn = toInt(values.tokensIn);
+            const minecoinsOut = toInt(values.minecoinsOut);
+            const desc = String(values.description || "").trim() || `${tokensIn} gift tokens`;
+            return {
+                ...base,
+                type: "TOKEN_CONVERT",
+                description: desc,
+                accountName,
+                tokensIn,
+                minecoinsOut,
+            };
+        }
+
+        case "GIVEAWAY": {
+            const tokensOut = toInt(values.tokensOut);
+            const cashOut = toInt(values.cashOut);
+            const capitalCostIdr = toInt(values.capitalCostIdr);
+            const recipient = String(values.recipient || "").trim() || null;
+            const desc = String(values.description || "").trim() || "Giveaway / Promo";
+            return {
+                ...base,
+                type: "GIVEAWAY",
+                description: desc,
+                accountName,
+                recipient,
+                tokensOut,
+                cashOut,
+                ...(capitalCostIdr > 0 ? { capitalCostIdr } : {}),
+            };
+        }
+
+        case "OP_COST": {
+            const cashOut = toInt(values.cashOut);
+            const minecoinsOut = toInt(values.minecoinsOut);
+            const desc = String(values.description || "").trim() || "OP Cost";
+            return {
+                ...base,
+                type: "OP_COST",
+                description: desc,
+                accountName,
+                paymentChannel: channel,
+                cashOut,
+                minecoinsOut,
+            };
+        }
+
+        case "PRIVE": {
+            const cashOut = toInt(values.cashOut);
+            const desc = String(values.description || "").trim() || "Prive Withdrawal";
+            return {
+                ...base,
+                type: "PRIVE",
+                description: desc,
+                accountName,
+                paymentChannel: channel || "BANK",
+                cashOut,
+            };
+        }
+
+        case "BANK_ADJUST": {
+            const adjustKind = values.adjustKind || "CASHBACK_INTEREST";
+            const amount = toInt(values.amount);
+            const isOut = adjustKind === "BANK_OUT";
+            const type =
+                adjustKind === "CAPITAL_INJECTION"
+                    ? "CAPITAL_INJECTION"
+                    : adjustKind === "BANK_IN" || adjustKind === "BANK_OUT"
+                    ? "BANK_ADJUSTMENT"
+                    : "CASHBACK_INTEREST";
+            const defaultDesc =
+                type === "CAPITAL_INJECTION"
+                    ? "Capital Injection"
+                    : type === "BANK_ADJUSTMENT"
+                    ? isOut
+                        ? "Bank Adjustment (-)"
+                        : "Bank Adjustment (+)"
+                    : "Cashback / Bank Interest";
+            return {
+                ...base,
+                type,
+                description: String(values.description || "").trim() || defaultDesc,
+                accountName,
+                paymentChannel: channel || "BANK",
+                cashIn: isOut ? 0 : amount,
+                cashOut: isOut ? amount : 0,
+            };
+        }
+
+        case "TOKEN_WRITE_OFF": {
+            const tokensOut = toInt(values.tokensOut);
+            const capitalCostIdr = toInt(values.capitalCostIdr);
+            const desc = String(values.description || "").trim() || "Token Write-Off";
+            return {
+                ...base,
+                type: "TOKEN_WRITE_OFF",
+                description: desc,
+                accountName,
+                tokensOut,
+                ...(capitalCostIdr > 0 ? { capitalCostIdr } : {}),
+            };
+        }
+    }
+}
+
+function renderPresetChips(presets, actionAttr) {
     return `
-      <div class="surface" style="padding:20px;display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-          <div>
-            <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.06em;color:var(--accent-text);">Inventory &amp; Cash Ledger</div>
-            <h2 style="margin:4px 0 0;font-size:19px;font-weight:900;">Cash, BRL, Minecoins &amp; Gift Tokens</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        ${presets
+            .map(
+                (p) =>
+                    `<button type="button" data-${actionAttr}="${esc(p.id)}" class="btn btn-sm btn-secondary btn-pill mono">${esc(p.label)}</button>`
+            )
+            .join("")}
+      </div>
+    `;
+}
+
+/**
+ * Pure HTML builder for the Quick Log modal supporting all 9 ledger entry modes, 1-tap presets, and optional backdate.
+ */
+export function renderQuickLogModalHtml(draft) {
+    const mode = normalizeQuickLogMode(draft.mode);
+    const accountOpts = buildDynamicAccountOptions(draft.accounts || [], [], "picker");
+    const defaultAccount = draft.accountName || accountOpts.find((o) => o.value !== "__NONE__")?.value || "__NONE__";
+    const channel = draft.paymentChannel || (mode === "FX_DEPOSIT" || mode === "PRIVE" ? "BANK" : "QRIS");
+    const tokenRate = Number(draft.rates?.tokenRateIdr) || 1773.05;
+
+    let bodyHtml = "";
+    if (mode === "COIN_SALE") {
+        bodyHtml = `
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">1-Tap Minecoin Pack Presets</span>
+            ${renderPresetChips(MINECOIN_PRESETS, "mc-preset")}
           </div>
-          <span class="badge badge-accent">Coming in Task 10</span>
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Buyer Gamertag</span>
+              <input id="ql-buyer" type="text" class="field-input" value="${esc(draft.buyer ?? "")}" placeholder="e.g. uuchi2246" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Minecoin Pack / Item</span>
+              <input id="ql-item" type="text" class="field-input" value="${esc(draft.itemName ?? "1020 Minecoins")}" required />
+            </label>
+          </div>
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Gross Revenue (Rp)</span>
+              <input id="ql-cash-in" type="number" min="0" class="field-input mono" value="${esc(draft.cashIn ?? 80000)}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash Out / COGS (Rp)</span>
+              <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 49000)}" />
+            </label>
+          </div>
+          <div class="grid-3">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>MC In</span>
+              <input id="ql-mc-in" type="number" min="0" class="field-input mono" value="${esc(draft.minecoinsIn ?? 1020)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>MC Out</span>
+              <input id="ql-mc-out" type="number" min="0" class="field-input mono" value="${esc(draft.minecoinsOut ?? 1020)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Pool COGS Override (Rp)</span>
+              <input id="ql-cap-cost" type="number" min="0" class="field-input mono" value="${esc(draft.capitalCostIdr ?? "")}" placeholder="If from pool" />
+            </label>
+          </div>
+          <div class="grid-2">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Payment Channel</span>
+              ${renderCustomSelect({ id: "ql-channel", options: CHANNEL_OPTIONS, value: channel, action: "ql-set-channel" })}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Account (if from pool)</span>
+              ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: defaultAccount, action: "ql-set-account" })}
+            </div>
+          </div>
+        `;
+    } else if (mode === "FX_DEPOSIT") {
+        bodyHtml = `
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>BRL Deposited (R$)</span>
+              <input id="ql-fx-in" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxIn ?? 50)}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash Out (Rp)</span>
+              <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 156000)}" required />
+            </label>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Description</span>
+            <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "DEPOSIT BRL")}" required />
+          </label>
+          <div class="grid-2">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Account</span>
+              ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: defaultAccount, action: "ql-set-account" })}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Paid Via</span>
+              ${renderCustomSelect({ id: "ql-channel", options: CHANNEL_OPTIONS, value: channel, action: "ql-set-channel" })}
+            </div>
+          </div>
+        `;
+    } else if (mode === "MINECOIN_BUY") {
+        bodyHtml = `
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">1-Tap Minecoin Purchase Presets</span>
+            ${renderPresetChips(MINECOIN_PRESETS, "mc-preset")}
+          </div>
+          <div class="grid-3">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Minecoins In</span>
+              <input id="ql-mc-in" type="number" min="1" class="field-input mono" value="${esc(draft.minecoinsIn ?? 1020)}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash Out (Rp)</span>
+              <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 49000)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>BRL Spent (R$)</span>
+              <input id="ql-fx-out" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxOut ?? 0)}" />
+            </label>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Description</span>
+            <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "Buy 1,020 Minecoins")}" required />
+          </label>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:12px;font-weight:700;">Target Account</span>
+            ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: defaultAccount, action: "ql-set-account" })}
+          </div>
+        `;
+    } else if (mode === "TOKEN_CONVERT") {
+        bodyHtml = `
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;color:var(--text-muted);">1-Tap Token Pack Presets</span>
+            ${renderPresetChips(TOKEN_PRESETS, "tok-preset")}
+          </div>
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Gift Tokens In</span>
+              <input id="ql-tok-in" type="number" min="1" class="field-input mono" value="${esc(draft.tokensIn ?? 50)}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Minecoins Spent</span>
+              <input id="ql-mc-out" type="number" min="0" class="field-input mono" value="${esc(draft.minecoinsOut ?? 5990)}" required />
+            </label>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Description</span>
+            <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "50 gift tokens")}" required />
+          </label>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:12px;font-weight:700;">Target Account</span>
+            ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: defaultAccount, action: "ql-set-account" })}
+          </div>
+        `;
+    } else if (mode === "GIVEAWAY") {
+        bodyHtml = `
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Description</span>
+              <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "Giveaway / Promo")}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Recipient (optional)</span>
+              <input id="ql-recipient" type="text" class="field-input" value="${esc(draft.recipient ?? "")}" placeholder="Gamertag" />
+            </label>
+          </div>
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Tokens Out</span>
+              <input id="ql-tok-out" type="number" min="0" class="field-input mono" value="${esc(draft.tokensOut ?? 5)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash Out (Rp, optional)</span>
+              <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 0)}" />
+            </label>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:12px;font-weight:700;">Account</span>
+            ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: defaultAccount, action: "ql-set-account" })}
+          </div>
+          <div class="recessed" style="padding:8px 10px;font-size:11.5px;color:var(--text-muted);">
+            Token burn auto-costs at current weighted rate (Rp ${esc(fmtNum(Math.round(tokenRate)))} / tok).
+          </div>
+        `;
+    } else if (mode === "OP_COST") {
+        bodyHtml = `
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Description</span>
+            <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "OP: Proxy Renewal")}" required />
+          </label>
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash Out (Rp)</span>
+              <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 65000)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Minecoins Out (optional)</span>
+              <input id="ql-mc-out" type="number" min="0" class="field-input mono" value="${esc(draft.minecoinsOut ?? 0)}" />
+            </label>
+          </div>
+          <div class="grid-2">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Payment Channel</span>
+              ${renderCustomSelect({ id: "ql-channel", options: CHANNEL_OPTIONS, value: channel, action: "ql-set-channel" })}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Account (optional)</span>
+              ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: "__NONE__", action: "ql-set-account" })}
+            </div>
+          </div>
+        `;
+    } else if (mode === "PRIVE") {
+        bodyHtml = `
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Description</span>
+              <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "Prive Withdrawal")}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash Out (Rp)</span>
+              <input id="ql-cash-out" type="number" min="1" class="field-input mono" value="${esc(draft.cashOut ?? 100000)}" required />
+            </label>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:12px;font-weight:700;">Channel Withdrawn From</span>
+            ${renderCustomSelect({ id: "ql-channel", options: CHANNEL_OPTIONS, value: channel, action: "ql-set-channel" })}
+          </div>
+        `;
+    } else if (mode === "BANK_ADJUST") {
+        const adjustKind = draft.adjustKind || "CASHBACK_INTEREST";
+        bodyHtml = `
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <span style="font-size:12px;font-weight:700;">Reconciliation Type</span>
+            ${renderPillGroup({ options: ADJUST_KIND_OPTIONS, value: adjustKind, action: "ql-adjust-kind" })}
+          </div>
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Description</span>
+              <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "Cashback / Bank Interest")}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Amount (Rp)</span>
+              <input id="ql-amount" type="number" min="1" class="field-input mono" value="${esc(draft.amount ?? 2500)}" required />
+            </label>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:12px;font-weight:700;">Bank / Wallet Channel</span>
+            ${renderCustomSelect({ id: "ql-channel", options: CHANNEL_OPTIONS, value: channel, action: "ql-set-channel" })}
+          </div>
+        `;
+    } else if (mode === "TOKEN_WRITE_OFF") {
+        bodyHtml = `
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Description</span>
+              <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "Token Write-Off")}" required />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Tokens Written Off</span>
+              <input id="ql-tok-out" type="number" min="1" class="field-input mono" value="${esc(draft.tokensOut ?? 1)}" required />
+            </label>
+          </div>
+          <div class="grid-2">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Account</span>
+              ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: defaultAccount, action: "ql-set-account" })}
+            </div>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>COGS Override (Rp, optional)</span>
+              <input id="ql-cap-cost" type="number" min="0" class="field-input mono" value="${esc(draft.capitalCostIdr ?? "")}" placeholder="Auto at weighted rate" />
+            </label>
+          </div>
+        `;
+    }
+
+    return `
+      <div class="modal-panel" style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:16px;font-weight:900;">Quick Log Ledger Entry</h3>
+            <div style="font-size:11.5px;color:var(--text-muted);">Double-entry journal synced directly to Zwush Vault</div>
+          </div>
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
         </div>
-        <p style="margin:0;font-size:13px;color:var(--text-secondary);">
-          Quick Log entry drawer (Coin Sale, BRL Deposit, Buy Minecoins, Buy Tokens, OP Cost, Prive) and historical TRY read-only audit ledger will appear here in Task 10.
-        </p>
-        <div style="display:flex;gap:8px;padding-top:4px;">
-          <button type="button" data-nav="orders" class="btn btn-sm btn-primary">Go to Orders</button>
-          <button type="button" data-nav="store" class="btn btn-sm btn-secondary">Store &amp; Settings</button>
+
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          ${QUICK_LOG_MODES.map(
+              (m) =>
+                  `<button type="button" data-ql-mode="${esc(m.id)}" class="btn btn-sm btn-pill ${mode === m.id ? "btn-primary" : "btn-secondary"}">${esc(m.label)}</button>`
+          ).join("")}
+        </div>
+
+        <form id="ql-form" style="display:flex;flex-direction:column;gap:12px;">
+          ${bodyHtml}
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Backdate Entry (optional — defaults to now)</span>
+            <input id="ql-backdate" type="date" class="field-input mono" value="${esc(draft.backdate ?? "")}" />
+          </label>
+          <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">
+            <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+            <button type="submit" id="ql-submit" class="btn btn-primary">Save Ledger Entry</button>
+          </div>
+        </form>
+      </div>
+    `;
+}
+
+function applyMinecoinPresetToPanel(panel, mode, preset) {
+    const setVal = (sel, v) => {
+        const el = panel.querySelector(sel);
+        if (el) el.value = String(v);
+    };
+    if (mode === "COIN_SALE") {
+        setVal("#ql-item", preset.itemName);
+        setVal("#ql-cash-out", preset.idrCost);
+        if (preset.fxOut > 0) {
+            setVal("#ql-mc-in", 0);
+            setVal("#ql-mc-out", preset.minecoins);
+        } else {
+            setVal("#ql-mc-in", preset.minecoins);
+            setVal("#ql-mc-out", preset.minecoins);
+            setVal("#ql-cap-cost", "");
+        }
+    } else if (mode === "MINECOIN_BUY") {
+        setVal("#ql-mc-in", preset.minecoins);
+        setVal("#ql-cash-out", preset.idrCost);
+        setVal("#ql-fx-out", preset.fxOut);
+        setVal("#ql-desc", preset.fxOut > 0 ? `Buy ${fmtNum(preset.minecoins)} Minecoins (BRL)` : `Buy ${fmtNum(preset.minecoins)} Minecoins`);
+    }
+}
+
+function applyTokenPresetToPanel(panel, preset) {
+    const setVal = (sel, v) => {
+        const el = panel.querySelector(sel);
+        if (el) el.value = String(v);
+    };
+    setVal("#ql-tok-in", preset.tokens);
+    setVal("#ql-mc-out", preset.minecoinsOut);
+    setVal("#ql-desc", preset.description);
+}
+
+/**
+ * Opens the interactive Quick Log modal from Home, Finance, or Ledger views.
+ */
+export function openQuickLogModal(ctx, defaultMode = "COIN_SALE") {
+    const { state } = ctx;
+    const accountOpts = buildDynamicAccountOptions(state.accounts || [], state.financeSummary?.accountWallets || [], "picker");
+    const firstAcc = accountOpts.find((o) => o.value !== "__NONE__")?.value || "__NONE__";
+
+    const draft = {
+        mode: normalizeQuickLogMode(defaultMode),
+        accounts: state.accounts || [],
+        accountName: firstAcc,
+        paymentChannel: "QRIS",
+        adjustKind: "CASHBACK_INTEREST",
+        backdate: "",
+        rates: state.ledgerRates || state.financeSummary?.weightedRates || null,
+    };
+
+    const mountBody = () => {
+        const html = renderQuickLogModalHtml(draft);
+        openModal(html, (panel) => {
+            const cleanupSelects = wireCustomSelects(panel, (act, val) => {
+                if (act === "ql-set-account") draft.accountName = val;
+                if (act === "ql-set-channel") draft.paymentChannel = val;
+            });
+
+            wirePillGroup(panel, "ql-adjust-kind", (val) => {
+                draft.adjustKind = val;
+                const descEl = panel.querySelector("#ql-desc");
+                if (descEl) {
+                    const labels = {
+                        CASHBACK_INTEREST: "Cashback / Bank Interest",
+                        BANK_IN: "Bank Adjustment (+)",
+                        BANK_OUT: "Bank Adjustment (-)",
+                        CAPITAL_INJECTION: "Capital Injection",
+                    };
+                    descEl.value = labels[val] || descEl.value;
+                }
+            });
+
+            panel.querySelectorAll("[data-ql-mode]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    draft.mode = btn.getAttribute("data-ql-mode");
+                    draft.backdate = panel.querySelector("#ql-backdate")?.value || "";
+                    draft.paymentChannel =
+                        draft.mode === "FX_DEPOSIT" || draft.mode === "PRIVE" ? "BANK" : "QRIS";
+                    mountBody();
+                });
+            });
+
+            panel.querySelectorAll("[data-mc-preset]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const preset = MINECOIN_PRESETS.find((p) => p.id === btn.getAttribute("data-mc-preset"));
+                    if (!preset) return;
+                    applyMinecoinPresetToPanel(panel, draft.mode, preset);
+                    if (draft.mode === "COIN_SALE" && preset.fxOut > 0) {
+                        const rate = Number(draft.rates?.minecoinRateIdr) || 14.8;
+                        const capEl = panel.querySelector("#ql-cap-cost");
+                        if (capEl) capEl.value = String(Math.round(preset.minecoins * rate));
+                    }
+                    showToast(`Applied ${preset.label}`, "info");
+                });
+            });
+
+            panel.querySelectorAll("[data-tok-preset]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const preset = TOKEN_PRESETS.find((p) => p.id === btn.getAttribute("data-tok-preset"));
+                    if (!preset) return;
+                    applyTokenPresetToPanel(panel, preset);
+                    showToast(`Applied ${preset.label}`, "info");
+                });
+            });
+
+            const form = panel.querySelector("#ql-form");
+            const submitBtn = panel.querySelector("#ql-submit");
+            form?.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const val = (id) => panel.querySelector(id)?.value ?? "";
+                let payload;
+                try {
+                    payload = buildQuickLogPayload(draft.mode, {
+                        accountName: draft.accountName,
+                        paymentChannel: draft.paymentChannel,
+                        adjustKind: draft.adjustKind,
+                        backdate: val("#ql-backdate"),
+                        buyer: val("#ql-buyer"),
+                        itemName: val("#ql-item"),
+                        description: val("#ql-desc"),
+                        recipient: val("#ql-recipient"),
+                        cashIn: val("#ql-cash-in"),
+                        cashOut: val("#ql-cash-out"),
+                        fxIn: val("#ql-fx-in"),
+                        fxOut: val("#ql-fx-out"),
+                        minecoinsIn: val("#ql-mc-in"),
+                        minecoinsOut: val("#ql-mc-out"),
+                        tokensIn: val("#ql-tok-in"),
+                        tokensOut: val("#ql-tok-out"),
+                        capitalCostIdr: val("#ql-cap-cost"),
+                        amount: val("#ql-amount"),
+                    });
+                } catch (err) {
+                    showToast(err?.message || "Invalid input", "error");
+                    return;
+                }
+
+                if (payload.type === "GIVEAWAY" && payload.tokensOut <= 0 && payload.cashOut <= 0) {
+                    showToast("Enter tokens out or cash out for giveaway", "error");
+                    return;
+                }
+                if (payload.type === "OP_COST" && payload.cashOut <= 0 && payload.minecoinsOut <= 0) {
+                    showToast("Enter cash out or minecoins out for OP cost", "error");
+                    return;
+                }
+
+                submitBtn.disabled = true;
+                try {
+                    const res = await apiPost("/api/admin/ledger", payload);
+                    closeModal();
+                    const entryId = res?.entry?.orderId || res?.entry?.type || "Entry";
+                    showToast(`Saved ${entryId}`, "success");
+                    if (typeof ctx.refreshDashboardData === "function") {
+                        await ctx.refreshDashboardData({ quiet: true });
+                    }
+                } catch (err) {
+                    showToast(err?.message || "Failed saving ledger entry", "error");
+                    submitBtn.disabled = false;
+                }
+            });
+
+            return cleanupSelects;
+        });
+    };
+
+    mountBody();
+}
+
+/**
+ * Fetches paginated ledger entries and weighted rates from /api/admin/ledger.
+ */
+export async function loadLedgerData(ctx, options = {}) {
+    const { state } = ctx;
+    const params = new URLSearchParams();
+    if (state.ledgerAccountFilter && state.ledgerAccountFilter !== "ALL") {
+        params.set("account", state.ledgerAccountFilter);
+    }
+    if (state.ledgerTypeFilter && state.ledgerTypeFilter !== "ALL") {
+        params.set("type", state.ledgerTypeFilter);
+    }
+    params.set("showTryHistory", state.ledgerShowTryHistory ? "true" : "false");
+    if (state.ledgerSearch && state.ledgerSearch.trim()) {
+        params.set("search", state.ledgerSearch.trim());
+    }
+    params.set("page", String(state.ledgerPage || 1));
+    params.set("limit", "25");
+
+    const res = await apiGet(`/api/admin/ledger?${params.toString()}`, options);
+    state.ledgerEntries = Array.isArray(res.entries) ? res.entries : [];
+    state.ledgerPagination = res.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
+    if (res.rates) {
+        state.ledgerRates = res.rates;
+    }
+    return res;
+}
+
+function renderLedgerRowsHtml(entries) {
+    if (!entries || entries.length === 0) {
+        return `
+          <tr>
+            <td colspan="7" style="padding:26px;text-align:center;color:var(--text-muted);">
+              No ledger entries match the current filters.
+            </td>
+          </tr>
+        `;
+    }
+
+    return entries
+        .map((entry) => {
+            const cashDiff = (Number(entry.cashIn) || 0) - (Number(entry.cashOut) || 0);
+            const fxDiff = Math.round(((Number(entry.fxIn) || 0) - (Number(entry.fxOut) || 0)) * 100) / 100;
+            const mcDiff = (Number(entry.minecoinsIn) || 0) - (Number(entry.minecoinsOut) || 0);
+            const tokDiff = (Number(entry.tokensIn) || 0) - (Number(entry.tokensOut) || 0);
+
+            const isTry = entry.fxCurrency === "TRY" && fxDiff !== 0;
+            const isBrl = entry.fxCurrency === "BRL" && fxDiff !== 0;
+            const typeMeta = ENTRY_TYPE_BADGE[entry.type] || { label: entry.type, cls: "badge-muted" };
+            const isAutoOrder = AUTO_ORDER_TYPES.has(entry.type) && Boolean(entry.orderId);
+
+            return `
+              <tr>
+                <td style="font-family:var(--font-sans);min-width:220px;">
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="badge ${typeMeta.cls}">${esc(typeMeta.label)}</span>
+                    ${entry.orderId ? `<strong class="mono" style="font-size:12px;">${esc(entry.orderId)}</strong>` : ""}
+                    ${isTry ? `<span class="badge badge-muted">TRY &middot; Hist</span>` : ""}
+                    ${isBrl ? `<span class="badge badge-success">BRL</span>` : ""}
+                  </div>
+                  <div style="font-weight:700;margin-top:3px;">${esc(entry.description)}</div>
+                  <div class="mono" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
+                    ${esc(fmtDateTime(entry.occurredAt))}
+                    ${entry.recipient ? ` &middot; &rarr; ${esc(entry.recipient)}` : ""}
+                  </div>
+                </td>
+                <td class="num-right mono" style="font-weight:800;color:${cashDiff > 0 ? "var(--success)" : cashDiff < 0 ? "var(--danger)" : "var(--text-muted)"};">
+                  ${esc(fmtSigned(cashDiff, fmtRp))}
+                </td>
+                <td class="num-right mono" style="color:${isBrl ? "var(--success)" : "var(--text-muted)"};">
+                  ${fxDiff === 0 ? "-" : `${fxDiff > 0 ? "+" : "-"}${esc(fmtNum(Math.abs(fxDiff)))} ${esc(entry.fxCurrency || "")}`}
+                </td>
+                <td class="num-right mono" style="color:${mcDiff > 0 ? "var(--accent-text)" : mcDiff < 0 ? "var(--warning)" : "var(--text-muted)"};">
+                  ${esc(fmtSigned(mcDiff, fmtNum))}
+                </td>
+                <td class="num-right mono" style="font-weight:800;color:${tokDiff > 0 ? "var(--success)" : tokDiff < 0 ? "var(--danger)" : "var(--text-muted)"};">
+                  ${esc(fmtSigned(tokDiff, fmtNum))}
+                </td>
+                <td>
+                  <div class="mono" style="font-size:12px;">${esc(entry.accountName || "-")}</div>
+                  ${entry.paymentChannel ? `<div style="font-size:11px;color:var(--text-muted);">${esc(entry.paymentChannel)}</div>` : ""}
+                </td>
+                <td class="num-right">
+                  ${
+                      isAutoOrder
+                          ? `<span style="font-size:11px;color:var(--text-muted);">Auto</span>`
+                          : `<button type="button" data-ledger-del="${esc(entry.id)}" class="btn btn-sm btn-danger" title="Delete manual entry">Del</button>`
+                  }
+                </td>
+              </tr>
+            `;
+        })
+        .join("");
+}
+
+/**
+ * Renders the Inventory & Cash Ledger view with dynamic filters, TRY toggle, Write-Off filter, and pagination.
+ */
+export function renderLedgerView(ctx) {
+    const { state } = ctx;
+    const accountsOpts = buildDynamicAccountOptions(
+        state.accounts || [],
+        state.financeSummary?.accountWallets || [],
+        "filter"
+    );
+    const rates = state.ledgerRates || state.financeSummary?.weightedRates;
+    const pagination = state.ledgerPagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
+    const entries = state.ledgerEntries || [];
+
+    return `
+      <div id="ledger-view-root" style="display:flex;flex-direction:column;gap:16px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h2 style="margin:0;font-size:18px;font-weight:900;">Inventory &amp; Cash Ledger</h2>
+            <div style="font-size:12.5px;color:var(--text-muted);">Tracks Bank Cash, BRL (Active), TRY (History), Minecoins &amp; Gift Tokens</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btn-refresh-ledger" class="btn btn-sm btn-secondary btn-pill">
+              ${ICONS.refresh}<span>${state.ledgerLoading ? "Syncing..." : "Refresh"}</span>
+            </button>
+            <button type="button" id="btn-open-quicklog" class="btn btn-sm btn-primary btn-pill">
+              ${ICONS.plus}<span>Quick Log</span>
+            </button>
+          </div>
+        </div>
+
+        ${
+            rates
+                ? `<div class="grid-3">
+                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
+                       <span style="font-size:12px;color:var(--text-muted);">Weighted BRL Rate</span>
+                       <strong class="mono" style="color:var(--success);">${fmtRp(rates.brlRateIdr)} / R$</strong>
+                     </div>
+                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
+                       <span style="font-size:12px;color:var(--text-muted);">Weighted Minecoin Rate</span>
+                       <strong class="mono">Rp ${esc(Number(rates.minecoinRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))} / MC</strong>
+                     </div>
+                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
+                       <span style="font-size:12px;color:var(--text-muted);">Weighted Token Rate</span>
+                       <strong class="mono" style="color:var(--accent-text);">Rp ${esc(Number(rates.tokenRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))} / tok</strong>
+                     </div>
+                   </div>`
+                : ""
+        }
+
+        <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div style="width:240px;">
+              ${renderCustomSelect({
+                  id: "ledger-account",
+                  options: accountsOpts,
+                  value: state.ledgerAccountFilter || "ALL",
+                  action: "set-ledger-account",
+              })}
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="font-size:12.5px;font-weight:700;">Show TRY History</span>
+              ${renderCustomSwitch({
+                  id: "switch-try-history",
+                  checked: Boolean(state.ledgerShowTryHistory),
+                  label: "Show TRY History",
+              })}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div style="overflow-x:auto;" class="no-scrollbar">
+              ${renderPillGroup({
+                  options: LEDGER_TYPE_FILTERS,
+                  value: state.ledgerTypeFilter || "ALL",
+                  action: "ledger-type",
+              })}
+            </div>
+            <input
+              id="ledger-search-input"
+              type="search"
+              value="${esc(state.ledgerSearch || "")}"
+              placeholder="Search description, Order ID, buyer, account..."
+              class="field-input"
+              style="flex:1;min-width:200px;max-width:320px;"
+            />
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Date &amp; Activity</th>
+                  <th class="num-right">Cash +/-</th>
+                  <th class="num-right">FX (BRL/TRY)</th>
+                  <th class="num-right">Minecoins</th>
+                  <th class="num-right">Tokens</th>
+                  <th>Acct</th>
+                  <th class="num-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${renderLedgerRowsHtml(entries)}
+              </tbody>
+            </table>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px solid var(--border);font-size:12px;">
+            <span class="mono" style="color:var(--text-muted);">
+              Page ${pagination.page} of ${pagination.totalPages} &middot; ${fmtNum(pagination.total)} entries
+            </span>
+            <div style="display:flex;gap:8px;">
+              <button type="button" id="btn-ledger-prev" class="btn btn-sm btn-secondary" ${pagination.page <= 1 ? "disabled" : ""}>Prev</button>
+              <button type="button" id="btn-ledger-next" class="btn btn-sm btn-secondary" ${pagination.page >= pagination.totalPages ? "disabled" : ""}>Next</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
+}
+
+/**
+ * Binds interactive events for the Ledger view after render and returns a cleanup callback.
+ */
+export function bindLedgerView(rootEl, ctx) {
+    const viewRoot = rootEl.querySelector("#ledger-view-root");
+    if (!viewRoot) return () => {};
+
+    let searchTimer = null;
+
+    const reloadLedger = async () => {
+        const activeEl = typeof document !== "undefined" ? document.activeElement : null;
+        const keepSearchFocus = activeEl?.id === "ledger-search-input";
+        const selStart = keepSearchFocus ? activeEl.selectionStart : null;
+        const selEnd = keepSearchFocus ? activeEl.selectionEnd : null;
+
+        ctx.state.ledgerLoading = true;
+        try {
+            await loadLedgerData(ctx);
+        } catch (err) {
+            showToast(err?.message || "Failed loading ledger", "error");
+        } finally {
+            ctx.state.ledgerLoading = false;
+            ctx.render();
+            if (keepSearchFocus) {
+                const nextInput = rootEl.querySelector("#ledger-search-input");
+                if (nextInput) {
+                    nextInput.focus();
+                    if (selStart !== null && selEnd !== null) {
+                        nextInput.setSelectionRange(selStart, selEnd);
+                    }
+                }
+            }
+        }
+    };
+
+    const cleanupSelects = wireCustomSelects(viewRoot, (action, val) => {
+        if (action === "set-ledger-account") {
+            ctx.state.ledgerAccountFilter = val;
+            ctx.state.ledgerPage = 1;
+            void reloadLedger();
+        }
+    });
+
+    viewRoot.querySelector("#btn-open-quicklog")?.addEventListener("click", () => {
+        openQuickLogModal(ctx, "COIN_SALE");
+    });
+
+    viewRoot.querySelector("#btn-refresh-ledger")?.addEventListener("click", () => {
+        void reloadLedger();
+    });
+
+    viewRoot.querySelector("#switch-try-history")?.addEventListener("click", () => {
+        ctx.state.ledgerShowTryHistory = !ctx.state.ledgerShowTryHistory;
+        ctx.state.ledgerPage = 1;
+        void reloadLedger();
+    });
+
+    wirePillGroup(viewRoot, "ledger-type", (val) => {
+        ctx.state.ledgerTypeFilter = val;
+        ctx.state.ledgerPage = 1;
+        void reloadLedger();
+    });
+
+    const searchInput = viewRoot.querySelector("#ledger-search-input");
+    searchInput?.addEventListener("input", (e) => {
+        ctx.state.ledgerSearch = e.target.value;
+        ctx.state.ledgerPage = 1;
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+            void reloadLedger();
+        }, 280);
+    });
+
+    viewRoot.querySelector("#btn-ledger-prev")?.addEventListener("click", () => {
+        if ((ctx.state.ledgerPage || 1) > 1) {
+            ctx.state.ledgerPage -= 1;
+            void reloadLedger();
+        }
+    });
+
+    viewRoot.querySelector("#btn-ledger-next")?.addEventListener("click", () => {
+        const totalPages = ctx.state.ledgerPagination?.totalPages || 1;
+        if ((ctx.state.ledgerPage || 1) < totalPages) {
+            ctx.state.ledgerPage = (ctx.state.ledgerPage || 1) + 1;
+            void reloadLedger();
+        }
+    });
+
+    viewRoot.querySelectorAll("[data-ledger-del]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-ledger-del");
+            const entry = (ctx.state.ledgerEntries || []).find((e) => e.id === id);
+            if (!entry) return;
+            openConfirmModal({
+                title: "Delete Manual Ledger Entry?",
+                message: `Removes "${entry.description}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances.`,
+                confirmLabel: "Delete Entry",
+                confirmTone: "btn-danger",
+                onConfirm: async () => {
+                    await apiDelete(`/api/admin/ledger/${encodeURIComponent(id)}`);
+                    showToast("Ledger entry deleted", "info");
+                    if (typeof ctx.refreshDashboardData === "function") {
+                        await ctx.refreshDashboardData({ quiet: true });
+                    } else {
+                        await reloadLedger();
+                    }
+                },
+            });
+        });
+    });
+
+    return () => {
+        clearTimeout(searchTimer);
+        cleanupSelects();
+    };
 }
