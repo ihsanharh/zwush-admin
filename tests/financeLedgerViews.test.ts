@@ -417,7 +417,8 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
             "49K / 1,020 MC",
             "70K / 1,720 MC",
             "40K / 320 MC",
-            "BRL 3,500 MC",
+            "BRL 3,500 MC (R$ 49.99)",
+            "BRL 320 MC (R$ 5.90)",
         ]);
 
         expect(TOKEN_PRESETS.map((p: any) => p.label)).toEqual([
@@ -460,7 +461,8 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
             expect(mcModalHtml).toContain("49K / 1,020 MC");
             expect(mcModalHtml).toContain("70K / 1,720 MC");
             expect(mcModalHtml).toContain("40K / 320 MC");
-            expect(mcModalHtml).toContain("BRL 3,500 MC");
+            expect(mcModalHtml).toContain("BRL 3,500 MC (R$ 49.99)");
+            expect(mcModalHtml).toContain("BRL 320 MC (R$ 5.90)");
         }
 
         const coinPayload = buildQuickLogPayload("COIN_SALE", {
@@ -492,14 +494,14 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
 
         const mcBuyPayload = buildQuickLogPayload("MINECOIN_BUY", {
             minecoinsIn: 3500,
-            fxOut: 60,
+            fxOut: 49.99,
             cashOut: 0,
             accountName: "VaultBotDyn77",
             description: "Buy 3,500 Minecoins (BRL)",
         });
         expect(mcBuyPayload.type).toBe("MINECOIN_BUY");
         expect(mcBuyPayload.fxCurrency).toBe("BRL");
-        expect(mcBuyPayload.fxOut).toBe(60);
+        expect(mcBuyPayload.fxOut).toBe(49.99);
 
         const bankOutPayload = buildQuickLogPayload("BANK_ADJUST", {
             adjustKind: "BANK_OUT",

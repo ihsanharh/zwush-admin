@@ -2,6 +2,7 @@ import { apiGet, apiPost } from "../api.js";
 import {
     esc,
     fmtDateTime,
+    fmtNum,
     fmtRp,
     ICONS,
     openConfirmModal,
@@ -14,6 +15,9 @@ import {
     statusBadge,
     wireCustomSelects,
 } from "../components.js";
+import { computeOrderCost, isStaleTurkeyFallbackRate } from "../eraCost.js";
+
+const DEFAULT_VISIBLE_ORDERS = 50;
 
 const GAMERTAG_REGEX = /^[A-Za-z0-9][A-Za-z0-9 _-]{2,15}$/;
 
@@ -136,12 +140,19 @@ function renderOrderActionButtons(order) {
     return out.join("");
 }
 
+function resolveLiveBrazilRate(state) {
+    const rates = state?.ledgerRates || state?.financeSummary?.weightedRates;
+    if (!rates || isStaleTurkeyFallbackRate(rates)) return null;
+    return Number(rates.tokenRateIdr) || null;
+}
+
 function renderOrderDetailCard(order, state) {
     if (!order) {
         return `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Select an order to inspect details and run actions.</div>`;
     }
 
     const silent = Boolean(state.orderActionSilent);
+    const cost = computeOrderCost(order, resolveLiveBrazilRate(state));
 
     return `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
@@ -150,6 +161,7 @@ function renderOrderDetailCard(order, state) {
           <h3 style="margin:2px 0 0;font-size:17px;font-weight:900;">${esc(order.itemName)}</h3>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+          <span class="badge ${cost.era.badgeCls}">${esc(cost.era.shortLabel)}</span>
           ${orderStatusBadges(order)}
         </div>
       </div>
@@ -179,7 +191,15 @@ function renderOrderDetailCard(order, state) {
           <span style="color:var(--text-muted);">Token Cost</span>
           <span class="mono">${Number(order.tokenCost || 0)} tok</span>
         </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--border);">
+          <span style="color:var(--text-muted);">COGS (${esc(cost.sourceLabel)})</span>
+          <span class="mono">${fmtRp(cost.cogsIdr)}</span>
+        </div>
         <div style="display:flex;justify-content:space-between;gap:8px;">
+          <span style="color:var(--text-muted);">Est. Profit &amp; Margin</span>
+          <strong class="mono" style="color:${cost.profitIdr >= 0 ? "var(--success)" : "var(--danger)"};">${fmtRp(cost.profitIdr)} (${cost.marginPercent}%)</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--border);">
           <span style="color:var(--text-muted);">Created</span>
           <span class="mono">${esc(fmtDateTime(order.createdAt))}</span>
         </div>
@@ -219,7 +239,9 @@ function renderOrderDetailCard(order, state) {
 
 function renderOrdersSplitContent(state) {
     const filtered = getFilteredAndSortedOrders(state);
-    const selected = filtered.find((o) => o.id === state.selectedOrderId) || filtered[0] || null;
+    const visibleLimit = Math.max(DEFAULT_VISIBLE_ORDERS, Number(state.orderVisibleCount) || DEFAULT_VISIBLE_ORDERS);
+    const visibleOrders = filtered.slice(0, visibleLimit);
+    const selected = filtered.find((o) => o.id === state.selectedOrderId) || visibleOrders[0] || null;
     if (selected && state.selectedOrderId !== selected.id) {
         state.selectedOrderId = selected.id;
     }
@@ -233,12 +255,20 @@ function renderOrdersSplitContent(state) {
         `;
     }
 
+    const liveBrazilRate = resolveLiveBrazilRate(state);
+    const remainingCount = Math.max(0, filtered.length - visibleOrders.length);
+
     return `
       <div class="grid-split">
         <div style="display:flex;flex-direction:column;gap:10px;">
-          ${filtered
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-muted);padding:0 2px;">
+            <span class="mono">Showing ${fmtNum(visibleOrders.length)} of ${fmtNum(filtered.length)} matching orders</span>
+            <span class="mono">Total loaded: ${fmtNum((state.orders || []).length)}</span>
+          </div>
+          ${visibleOrders
               .map((o) => {
                   const isSel = selected && selected.id === o.id;
+                  const cost = computeOrderCost(o, liveBrazilRate);
                   return `
                     <div
                       class="surface"
@@ -250,6 +280,7 @@ function renderOrdersSplitContent(state) {
                           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                             <strong class="mono">${esc(o.id)}</strong>
                             ${orderStatusBadges(o)}
+                            <span class="badge ${cost.era.badgeCls}">${esc(cost.era.shortLabel)}</span>
                             <span class="badge badge-muted">${esc(o.platform)}</span>
                           </div>
                           <div style="font-size:14.5px;font-weight:800;margin-top:6px;">
@@ -261,7 +292,8 @@ function renderOrdersSplitContent(state) {
                         </div>
                         <div style="text-align:right;flex-shrink:0;">
                           <div class="mono" style="font-size:14px;font-weight:800;">${fmtRp(o.totalNominal)}</div>
-                          <div class="mono" style="font-size:12px;color:var(--text-muted);">${Number(o.tokenCost || 0)} tok</div>
+                          <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${Number(o.tokenCost || 0)} tok &middot; COGS ${fmtRp(cost.cogsIdr)}</div>
+                          <div class="mono" style="font-size:11.5px;font-weight:700;color:${cost.profitIdr >= 0 ? "var(--success)" : "var(--danger)"};">${cost.profitIdr >= 0 ? "+" : ""}${fmtRp(cost.profitIdr)} (${cost.marginPercent}%)</div>
                         </div>
                       </div>
                       ${
@@ -276,6 +308,18 @@ function renderOrdersSplitContent(state) {
                   `;
               })
               .join("")}
+          ${
+              remainingCount > 0
+                  ? `<div style="display:flex;justify-content:center;gap:8px;padding:6px 0;">
+                       <button type="button" data-orders-more="50" class="btn btn-sm btn-secondary btn-pill">
+                         Load More (+${Math.min(50, remainingCount)})
+                       </button>
+                       <button type="button" data-orders-more="ALL" class="btn btn-sm btn-ghost btn-pill">
+                         Show All (${fmtNum(filtered.length)})
+                       </button>
+                     </div>`
+                  : ""
+          }
         </div>
 
         <div id="orders-desktop-inspector" class="surface desktop-only" style="padding:18px;flex-direction:column;gap:14px;position:sticky;top:82px;">
@@ -286,10 +330,10 @@ function renderOrdersSplitContent(state) {
 }
 
 /**
- * Loads up to 50 recent orders from zwush-core into shared dashboard state.
+ * Loads up to 1,000 orders from zwush-core into shared dashboard state so all historical orders are accessible.
  */
-export async function loadOrdersData(ctx) {
-    const res = await apiGet("/api/orders?limit=50");
+export async function loadOrdersData(ctx, options = {}) {
+    const res = await apiGet("/api/orders?limit=1000", options);
     ctx.state.orders = Array.isArray(res.orders) ? res.orders : [];
     return ctx.state.orders;
 }
@@ -594,6 +638,7 @@ export function bindOrdersView(rootEl, ctx) {
     const cleanupSelects = wireCustomSelects(viewRoot, (action, val) => {
         if (action === "set-order-sort") {
             ctx.state.orderSort = val;
+            ctx.state.orderVisibleCount = DEFAULT_VISIBLE_ORDERS;
             refreshResultsOnly();
         }
     });
@@ -616,6 +661,7 @@ export function bindOrdersView(rootEl, ctx) {
     viewRoot.querySelectorAll("[data-pill-action='order-filter']").forEach((btn) => {
         btn.addEventListener("click", () => {
             ctx.state.orderFilter = btn.getAttribute("data-pill-val");
+            ctx.state.orderVisibleCount = DEFAULT_VISIBLE_ORDERS;
             ctx.render();
         });
     });
@@ -623,10 +669,24 @@ export function bindOrdersView(rootEl, ctx) {
     const searchInput = viewRoot.querySelector("#order-search-input");
     searchInput?.addEventListener("input", (e) => {
         ctx.state.orderSearch = e.target.value;
+        ctx.state.orderVisibleCount = DEFAULT_VISIBLE_ORDERS;
         refreshResultsOnly();
     });
 
     const handleResultsClick = (e) => {
+        const moreBtn = e.target.closest("[data-orders-more]");
+        if (moreBtn) {
+            const step = moreBtn.getAttribute("data-orders-more");
+            if (step === "ALL") {
+                ctx.state.orderVisibleCount = Math.max(DEFAULT_VISIBLE_ORDERS, (ctx.state.orders || []).length);
+            } else {
+                const cur = Math.max(DEFAULT_VISIBLE_ORDERS, Number(ctx.state.orderVisibleCount) || DEFAULT_VISIBLE_ORDERS);
+                ctx.state.orderVisibleCount = cur + (Number(step) || 50);
+            }
+            refreshResultsOnly();
+            return;
+        }
+
         const inspectBtn = e.target.closest("[data-inspect-order]");
         if (inspectBtn) {
             const id = inspectBtn.getAttribute("data-inspect-order");

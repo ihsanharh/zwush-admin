@@ -11,7 +11,24 @@ import {
     wireCustomSelects,
     wirePillGroup,
 } from "../components.js";
+import {
+    computeOrderCost,
+    ERA_DEFS,
+    isStaleTurkeyFallbackRate,
+    reconcileFinanceSummaryWithOrders,
+} from "../eraCost.js";
 import { openQuickLogModal } from "./ledger.js";
+
+/**
+ * Returns the active finance summary reconciled with the 3-era cost basis when fulfilled orders are loaded.
+ */
+export function getEffectiveFinanceSummary(state) {
+    return reconcileFinanceSummaryWithOrders(
+        state?.financeSummary || null,
+        state?.orders || [],
+        state?.financeRange || "all"
+    );
+}
 
 const RANGE_OPTIONS = [
     { key: "day", label: "Day" },
@@ -187,7 +204,7 @@ export async function loadFinanceTransactions(ctx, options = {}) {
 export function renderSalesPerformanceCard(ctx) {
     const { state } = ctx;
     const range = state.financeRange || "all";
-    const summary = state.financeSummary;
+    const summary = getEffectiveFinanceSummary(state);
     const perf = summary?.performance || emptyPerformance(range);
     const buckets = summary?.chartBuckets || [];
 
@@ -266,7 +283,7 @@ export function bindSalesPerformanceCard(viewRoot, ctx, onRangeReload) {
     });
 
     const selectChartBar = (idx) => {
-        const buckets = ctx.state.financeSummary?.chartBuckets || [];
+        const buckets = getEffectiveFinanceSummary(ctx.state)?.chartBuckets || [];
         if (!buckets[idx]) return;
         ctx.state.activeChartIdx = idx;
         const readout = viewRoot.querySelector("#chart-readout-bar");
@@ -284,6 +301,62 @@ export function bindSalesPerformanceCard(viewRoot, ctx, onRangeReload) {
         group.addEventListener("click", () => selectChartBar(idx));
         group.addEventListener("mouseenter", () => selectChartBar(idx));
     });
+}
+
+function renderEraBreakdownSection(summary) {
+    const eras = summary?.eraBreakdown?.eras || [
+        { ...ERA_DEFS.ERA1, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
+        { ...ERA_DEFS.ERA2, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
+        { ...ERA_DEFS.ERA3, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
+    ];
+    const hasEraData = Boolean(summary?.eraBreakdown?.allTime?.salesCount > 0);
+
+    return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <div>
+            <h3 style="margin:0;font-size:14.5px;font-weight:800;">3-Era Historical Cost Basis &amp; Margin Breakdown</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Transparent COGS by procurement era across all fulfilled HIVE orders</div>
+          </div>
+          ${
+              hasEraData
+                  ? `<span class="badge badge-success mono">${fmtNum(summary.eraBreakdown.allTime.salesCount)} orders &middot; ${fmtNum(summary.eraBreakdown.allTime.tokensSold)} tok &middot; ${summary.eraBreakdown.allTime.marginPercent}% margin</span>`
+                  : `<span class="badge badge-muted">Synced when HIVE orders load</span>`
+          }
+        </div>
+        <div class="grid-3">
+          ${eras
+              .map(
+                  (e) => `
+                    <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:6px;">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+                        <span class="badge ${e.badgeCls}">${esc(e.shortLabel)}</span>
+                        <span class="mono" style="font-size:11.5px;color:var(--text-muted);">${esc(e.periodLabel)}</span>
+                      </div>
+                      <div style="font-size:12px;color:var(--text-secondary);line-height:1.35;">${esc(e.costRule)}</div>
+                      <div style="display:flex;justify-content:space-between;font-size:12px;padding-top:6px;border-top:1px solid var(--border);">
+                        <span style="color:var(--text-muted);">Sales / Tokens</span>
+                        <strong class="mono">${fmtNum(e.salesCount)} &middot; ${fmtNum(e.tokensSold)} tok</strong>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;font-size:12px;">
+                        <span style="color:var(--text-muted);">Revenue</span>
+                        <strong class="mono">${fmtRp(e.grossRevenue)}</strong>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;font-size:12px;">
+                        <span style="color:var(--text-muted);">COGS</span>
+                        <span class="mono">${fmtRp(e.capitalCost)}</span>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;font-size:12.5px;padding-top:5px;border-top:1px solid var(--border);">
+                        <span style="font-weight:700;">Gross Profit</span>
+                        <strong class="mono" style="color:${e.grossProfit >= 0 ? "var(--success)" : "var(--danger)"};">${fmtRp(e.grossProfit)} (${e.marginPercent}%)</strong>
+                      </div>
+                    </div>
+                  `
+              )
+              .join("")}
+        </div>
+      </div>
+    `;
 }
 
 function renderRatiosSection(summary) {
@@ -470,9 +543,12 @@ function renderExpensesSection(summary) {
     `;
 }
 
-function renderTransactionsTable(state) {
+function renderTransactionsTable(state, summary) {
     const items = state.txItems || [];
     const pagination = state.txPagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
+    const liveRates = summary?.weightedRates;
+    const liveBrazilRate =
+        liveRates && !isStaleTurkeyFallbackRate(liveRates) ? Number(liveRates.tokenRateIdr) || null : null;
 
     return `
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
@@ -522,13 +598,28 @@ function renderTransactionsTable(state) {
                   items.length === 0
                       ? `<tr><td colspan="7" style="padding:24px;text-align:center;color:var(--text-muted);">No matching transactions in this range.</td></tr>`
                       : items
-                            .map(
-                                (tx) => `
+                            .map((tx) => {
+                                const useEraCost = tx.category === "HIVE" && (!tx.capitalCostIdr || tx.capitalCostIdr <= 0);
+                                const eraCost = useEraCost
+                                    ? computeOrderCost(
+                                          {
+                                              id: tx.orderId,
+                                              createdAt: tx.occurredAt,
+                                              tokenCost: tx.tokenCost,
+                                              totalNominal: tx.grossRevenue,
+                                          },
+                                          liveBrazilRate
+                                      )
+                                    : null;
+                                const displayCost = eraCost ? eraCost.cogsIdr : tx.capitalCostIdr;
+                                const displayProfit = eraCost ? eraCost.profitIdr : tx.profitIdr;
+                                return `
                                   <tr>
                                     <td>
                                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                         <strong class="mono">${esc(tx.orderId)}</strong>
                                         <span class="badge ${tx.category === "HIVE" ? "badge-accent" : "badge-success"}">${esc(tx.category)}</span>
+                                        ${eraCost ? `<span class="badge ${eraCost.era.badgeCls}">${esc(eraCost.era.shortLabel)}</span>` : ""}
                                       </div>
                                       <div class="mono" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">${esc(fmtDateTime(tx.occurredAt))}</div>
                                     </td>
@@ -546,11 +637,11 @@ function renderTransactionsTable(state) {
                                     </td>
                                     <td class="mono">${esc(tx.paymentChannel)}</td>
                                     <td class="num-right mono">${fmtRp(tx.grossRevenue)}</td>
-                                    <td class="num-right mono" style="color:var(--text-muted);">${fmtRp(tx.capitalCostIdr)}</td>
-                                    <td class="num-right mono" style="color:${tx.profitIdr >= 0 ? "var(--success)" : "var(--danger)"};font-weight:800;">${fmtRp(tx.profitIdr)}</td>
+                                    <td class="num-right mono" style="color:var(--text-muted);">${fmtRp(displayCost)}</td>
+                                    <td class="num-right mono" style="color:${displayProfit >= 0 ? "var(--success)" : "var(--danger)"};font-weight:800;">${fmtRp(displayProfit)}</td>
                                   </tr>
-                                `
-                            )
+                                `;
+                            })
                             .join("")
               }
             </tbody>
@@ -575,7 +666,7 @@ function renderTransactionsTable(state) {
  */
 export function renderFinanceView(ctx) {
     const { state } = ctx;
-    const summary = state.financeSummary;
+    const summary = getEffectiveFinanceSummary(state);
 
     return `
       <div id="finance-view-root" style="display:flex;flex-direction:column;gap:16px;">
@@ -583,7 +674,7 @@ export function renderFinanceView(ctx) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h2 style="margin:0;font-size:18px;font-weight:900;">Finance &amp; Analytics</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">HIVE orders auto-sync &middot; manual sales are COIN only</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">HIVE orders auto-sync with 3-era cost basis &middot; manual sales are COIN only</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btn-refresh-finance" class="btn btn-sm btn-secondary btn-pill">
@@ -596,10 +687,11 @@ export function renderFinanceView(ctx) {
         </div>
 
         ${renderSalesPerformanceCard(ctx)}
+        ${renderEraBreakdownSection(summary)}
         ${renderRatiosSection(summary)}
         ${renderCategoriesSection(summary)}
         ${renderExpensesSection(summary)}
-        ${renderTransactionsTable(state)}
+        ${renderTransactionsTable(state, summary)}
       </div>
     `;
 }

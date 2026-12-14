@@ -8,16 +8,17 @@ import {
     statusBadge,
     wireCustomSelects,
 } from "../components.js";
-import { bindSalesPerformanceCard, loadFinanceSummary, renderSalesPerformanceCard } from "./finance.js";
+import {
+    bindSalesPerformanceCard,
+    getEffectiveFinanceSummary,
+    loadFinanceSummary,
+    renderSalesPerformanceCard,
+} from "./finance.js";
+import { CURRENT_BRAZIL_RATES } from "../eraCost.js";
 import { openQuickLogModal } from "./ledger.js";
 import { countOrdersNeedingAction } from "./orders.js";
 
-const DEFAULT_RATE_FALLBACK = {
-    brlRateIdr: 3120,
-    tryRateIdr: null,
-    minecoinRateIdr: 14.8,
-    tokenRateIdr: 1773.05,
-};
+const DEFAULT_RATE_FALLBACK = CURRENT_BRAZIL_RATES;
 
 function fmtRate(val) {
     return Number(val || 0).toLocaleString("id-ID", {
@@ -67,20 +68,21 @@ function buildSparklineSvg(buckets = []) {
 
 function computePriceBreakdown(qty, tokenRateIdr) {
     const cleanQty = Math.max(1, Math.min(500, Math.round(Number(qty) || 5)));
+    const effectiveRate = Number(tokenRateIdr) || DEFAULT_RATE_FALLBACK.tokenRateIdr;
     const finalPrice = cleanQty * 7000;
     const specialPrice = Math.round(finalPrice * 0.9);
-    const capitalCost = Math.round(cleanQty * (Number(tokenRateIdr) || DEFAULT_RATE_FALLBACK.tokenRateIdr));
+    const capitalCost = Math.round(cleanQty * effectiveRate);
     const estProfit = finalPrice - capitalCost;
     const estMargin = finalPrice > 0 ? Math.round((estProfit / finalPrice) * 100) : 0;
-    return { cleanQty, finalPrice, specialPrice, capitalCost, estProfit, estMargin };
+    return { cleanQty, effectiveRate, finalPrice, specialPrice, capitalCost, estProfit, estMargin };
 }
 
 function renderPriceBreakdownRows(calc) {
     return `
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Final Price</span><strong>${fmtRp(calc.finalPrice)}</strong></div>
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Special Price (-10%)</span><strong style="color:var(--accent-text);">${fmtRp(calc.specialPrice)}</strong></div>
-      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Capital Cost</span><span>${fmtRp(calc.capitalCost)}</span></div>
-      <div style="display:flex;justify-content:space-between;padding-top:7px;border-top:1px solid var(--border);"><span style="font-family:var(--font-sans);font-weight:700;">Est. Net Profit</span><strong style="color:var(--success);">${fmtRp(calc.estProfit)} (${calc.estMargin}%)</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Capital Cost (Rp ${esc(fmtRate(calc.effectiveRate))}/tok)</span><span>${fmtRp(calc.capitalCost)}</span></div>
+      <div style="display:flex;justify-content:space-between;padding-top:7px;border-top:1px solid var(--border);"><span style="font-family:var(--font-sans);font-weight:700;">Est. Net Profit</span><strong style="color:${calc.estProfit >= 0 ? "var(--success)" : "var(--danger)"};">${fmtRp(calc.estProfit)} (${calc.estMargin}%)</strong></div>
     `;
 }
 
@@ -297,7 +299,7 @@ function renderMatrixAndCalculatorsSection(state, summary) {
  */
 export function renderHomeView(ctx) {
     const { state } = ctx;
-    const summary = state.financeSummary;
+    const summary = getEffectiveFinanceSummary(state);
     const actionCount = countOrdersNeedingAction(state.orders || []);
     const channels = summary?.channels || { QRIS: 0, DANA: 0, GOPAY: 0, BANK: 0 };
 
@@ -403,7 +405,7 @@ export function bindHomeView(rootEl, ctx) {
     const cleanupSelects = wireCustomSelects(viewRoot, (action, val) => {
         if (action === "set-prive-month") {
             ctx.state.priveMonth = val;
-            const split = computePriveSplit(ctx.state.financeSummary?.monthlyMatrix || [], val);
+            const split = computePriveSplit(getEffectiveFinanceSummary(ctx.state)?.monthlyMatrix || [], val);
             const resultsEl = viewRoot.querySelector("#prive-calc-results");
             if (resultsEl) {
                 resultsEl.innerHTML = renderPriveResultsHtml(split);
@@ -432,7 +434,7 @@ export function bindHomeView(rootEl, ctx) {
 
     const updatePriceCalcDom = (nextQty) => {
         const tokenRateIdr =
-            ctx.state.financeSummary?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
+            getEffectiveFinanceSummary(ctx.state)?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
         const calc = computePriceBreakdown(nextQty, tokenRateIdr);
         ctx.state.calcTokenQty = calc.cleanQty;
         const inputEl = viewRoot.querySelector("#calc-token-qty");
@@ -457,7 +459,7 @@ export function bindHomeView(rootEl, ctx) {
         const raw = Number(e.target.value);
         if (!Number.isFinite(raw) || raw < 1) return;
         const tokenRateIdr =
-            ctx.state.financeSummary?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
+            getEffectiveFinanceSummary(ctx.state)?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
         const calc = computePriceBreakdown(raw, tokenRateIdr);
         ctx.state.calcTokenQty = calc.cleanQty;
         const resultsEl = viewRoot.querySelector("#price-calc-results");

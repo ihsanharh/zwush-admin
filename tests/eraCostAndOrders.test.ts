@@ -1,0 +1,216 @@
+import { describe, it, expect } from "bun:test";
+import {
+    EXCEL_HIVE_COSTS,
+    ERA1_TURKEY_TOKEN_RATE_IDR,
+    ERA2_BUNDLE_TOKEN_RATE_IDR,
+    ERA3_BRAZIL_TOKEN_RATE_IDR,
+    CURRENT_BRAZIL_RATES,
+    DEC12_BRAZIL_BATCH_ENTRIES,
+    classifyOrderEra,
+    computeOrderCost,
+    buildEraBreakdown,
+    reconcileFinanceSummaryWithOrders,
+} from "../src/app/eraCost.js";
+import { loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
+import { renderFinanceView } from "../src/app/views/finance.js";
+
+describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
+    it("embeds all 93 exact Excel HIVE capital costs summing to Rp 1.310.435", () => {
+        const keys = Object.keys(EXCEL_HIVE_COSTS);
+        expect(keys.length).toBe(93);
+        const total = Object.values(EXCEL_HIVE_COSTS).reduce((sum, v) => sum + v, 0);
+        expect(total).toBe(1310435);
+        expect(EXCEL_HIVE_COSTS["HIVE-0001"]).toBe(12500);
+        expect(EXCEL_HIVE_COSTS["HIVE-0077"]).toBe(14185);
+    });
+
+    it("computes accurate COGS, profit, and margin across Era 1, Era 2, and Era 3", () => {
+        const excelOrder = {
+            id: "HIVE-0001",
+            platform: "manual_excel",
+            status: "SUCCESS",
+            tokenCost: 5,
+            totalNominal: 33000,
+            createdAt: "2026-05-26T14:24:00.000Z",
+        };
+        const c1 = computeOrderCost(excelOrder);
+        expect(c1.era.id).toBe("ERA1");
+        expect(c1.source).toBe("excel");
+        expect(c1.cogsIdr).toBe(12500);
+        expect(c1.profitIdr).toBe(20500);
+        expect(c1.marginPercent).toBe(62.1);
+
+        const era1FallbackOrder = {
+            id: "ORD-ERA1-WA",
+            platform: "whatsapp",
+            status: "SUCCESS",
+            tokenCost: 10,
+            totalNominal: 70000,
+            createdAt: "2026-08-29T16:59:00.000Z", // 23:59 WIB Aug 29
+        };
+        const c1fb = computeOrderCost(era1FallbackOrder);
+        expect(c1fb.era.id).toBe("ERA1");
+        expect(c1fb.source).toBe("era1_turkey");
+        expect(c1fb.cogsIdr).toBe(Math.round(10 * ERA1_TURKEY_TOKEN_RATE_IDR));
+
+        const era2Order = {
+            id: "ORD-ERA2-WA",
+            platform: "whatsapp",
+            status: "SUCCESS",
+            tokenCost: 11,
+            totalNominal: 110000,
+            createdAt: "2026-08-30T00:00:00+07:00",
+        };
+        const c2 = computeOrderCost(era2Order);
+        expect(c2.era.id).toBe("ERA2");
+        expect(c2.source).toBe("era2_bundle");
+        expect(c2.cogsIdr).toBe(11 * ERA2_BUNDLE_TOKEN_RATE_IDR); // 65,450
+        expect(c2.profitIdr).toBe(110000 - 65450);
+
+        const era3Order = {
+            id: "ORD-ERA3-WEB",
+            platform: "web",
+            status: "SUCCESS",
+            tokenCost: 11,
+            totalNominal: 110000,
+            createdAt: "2026-12-12T00:05:00+07:00",
+        };
+        const c3 = computeOrderCost(era3Order);
+        expect(c3.era.id).toBe("ERA3");
+        expect(c3.source).toBe("era3_brazil");
+        expect(c3.cogsIdr).toBe(Math.round(11 * ERA3_BRAZIL_TOKEN_RATE_IDR)); // 48,517
+        expect(c3.profitIdr).toBe(110000 - 48517);
+
+        // Live ledger rate overrides Era 3 default when non-stale
+        const c3Live = computeOrderCost(era3Order, 4600);
+        expect(c3Live.source).toBe("live_ledger");
+        expect(c3Live.cogsIdr).toBe(11 * 4600);
+
+        // Numeric epoch-ms createdAt (e.g. raw SQLite timestamps) classifies identically
+        const epochMsEra2 = {
+            id: "ORD-EPOCH",
+            platform: "whatsapp",
+            status: "SUCCESS",
+            tokenCost: 10,
+            totalNominal: 95000,
+            createdAt: Date.parse("2026-10-15T10:00:00+07:00"),
+        };
+        expect(classifyOrderEra(epochMsEra2).id).toBe("ERA2");
+    });
+
+    it("builds exact Dec 12 Brazil batch payloads matching 130 BRL, 7320 MC, and 50 Gift Tokens", () => {
+        expect(DEC12_BRAZIL_BATCH_ENTRIES.length).toBe(5);
+        const totalBrlIn = DEC12_BRAZIL_BATCH_ENTRIES.reduce((s, e: any) => s + (e.fxIn || 0), 0);
+        const totalBrlOut = DEC12_BRAZIL_BATCH_ENTRIES.reduce((s, e: any) => s + (e.fxOut || 0), 0);
+        const totalMcIn = DEC12_BRAZIL_BATCH_ENTRIES.reduce((s, e: any) => s + (e.minecoinsIn || 0), 0);
+        const totalMcOut = DEC12_BRAZIL_BATCH_ENTRIES.reduce((s, e: any) => s + (e.minecoinsOut || 0), 0);
+        const totalTokIn = DEC12_BRAZIL_BATCH_ENTRIES.reduce((s, e: any) => s + (e.tokensIn || 0), 0);
+
+        expect(totalBrlIn).toBe(130);
+        expect(Math.round(totalBrlOut * 100) / 100).toBe(105.88);
+        expect(Math.round((totalBrlIn - totalBrlOut) * 100) / 100).toBe(24.12);
+        expect(totalMcIn).toBe(7320);
+        expect(totalMcOut).toBe(5990);
+        expect(totalMcIn - totalMcOut).toBe(1330);
+        expect(totalTokIn).toBe(50);
+    });
+
+    it("reconciles unseeded financeSummary using fulfilled orders while leaving zero-success summaries untouched", () => {
+        const unseededSummary = {
+            bankBalance: 500000,
+            weightedRates: { brlRateIdr: 3120, tryRateIdr: 407.82, minecoinRateIdr: 14.8, tokenRateIdr: 1773.05 },
+            assetValuation: { minecoinsCount: 0, minecoinsIdr: 0, tokensCount: 22, tokensIdr: 0, brlCount: 0, brlIdr: 0, totalIdr: 0 },
+            performance: { range: "all", label: "All Time", grossRevenue: 0, capitalCost: 0, opCost: 0, grossProfit: 0, netProfit: 0, marginPercent: 0, salesCount: 0, aov: 0 },
+            categories: [],
+            monthlyMatrix: [],
+            chartBuckets: [],
+            opExpenses: { totalIdr: 0, opCostIdr: 0, giveawayIdr: 0, giveawayTokensBurned: 0, tokenWriteOffCount: 0, tokenWriteOffTokens: 0, tokenWriteOffIdr: 0, items: [] },
+        };
+
+        // No SUCCESS orders => untouched
+        const untouched = reconcileFinanceSummaryWithOrders(unseededSummary, [{ id: "X", status: "FAILED" }], "all");
+        expect(untouched).toBe(unseededSummary);
+
+        const orders = [
+            { id: "HIVE-0001", platform: "manual_excel", status: "SUCCESS", tokenCost: 5, totalNominal: 33000, createdAt: "2026-05-26T14:24:00.000Z" },
+            { id: "ORD-E2", platform: "whatsapp", status: "SUCCESS", tokenCost: 20, totalNominal: 200000, createdAt: "2026-10-10T10:00:00+07:00" },
+            { id: "ORD-E3", platform: "web", status: "SUCCESS", tokenCost: 10, totalNominal: 100000, createdAt: "2026-12-13T10:00:00+07:00" },
+            { id: "ORD-CANCEL", platform: "web", status: "CANCELLED", tokenCost: 10, totalNominal: 100000, createdAt: "2026-12-13T11:00:00+07:00" },
+        ];
+
+        const reconciled = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all");
+        expect(reconciled.eraReconciled).toBe(true);
+        expect(reconciled.weightedRates.brlRateIdr).toBe(CURRENT_BRAZIL_RATES.brlRateIdr);
+        expect(reconciled.weightedRates.tokenRateIdr).toBe(CURRENT_BRAZIL_RATES.tokenRateIdr);
+        expect(reconciled.performance.salesCount).toBe(3);
+        expect(reconciled.performance.grossRevenue).toBe(333000);
+        expect(reconciled.performance.capitalCost).toBe(12500 + 20 * 5950 + Math.round(10 * ERA3_BRAZIL_TOKEN_RATE_IDR));
+        expect(reconciled.assetValuation.tokensIdr).toBe(Math.round(22 * CURRENT_BRAZIL_RATES.tokenRateIdr));
+        expect(reconciled.eraBreakdown.eras.map((e: any) => e.salesCount)).toEqual([1, 1, 1]);
+
+        const finHtml = renderFinanceView({
+            state: {
+                orders,
+                financeSummary: unseededSummary,
+                financeRange: "all",
+                txItems: [],
+                txPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
+            },
+        });
+        expect(finHtml).toContain("3-Era Historical Cost Basis");
+        expect(finHtml).toContain("Era 1 · Turkey");
+        expect(finHtml).toContain("Era 2 · Win Bundle");
+        expect(finHtml).toContain("Era 3 · Brazil");
+    });
+});
+
+describe("Orders full-history loader & pagination (src/app/views/orders.js)", () => {
+    it("requests /api/orders?limit=1000 instead of capping at 50 and renders era margins + Load More", async () => {
+        const requestedUrls: string[] = [];
+        const fakeFetcher = async (url: string) => {
+            requestedUrls.push(url);
+            return new Response(JSON.stringify({ success: true, orders: [] }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            });
+        };
+
+        const ctx = { state: { orders: [] as any[] } };
+        await loadOrdersData(ctx, { fetcher: fakeFetcher as typeof fetch });
+        expect(requestedUrls[0]).toBe("/api/orders?limit=1000");
+
+        // 65 orders should render Load More (+15) and full All (65) count
+        const manyOrders = Array.from({ length: 65 }, (_, i) => ({
+            id: `ORD-${String(i + 1).padStart(4, "0")}`,
+            platform: "whatsapp",
+            platformUserId: "buyer",
+            gamertag: `Player${i + 1}`,
+            itemName: "Hive+ Rank",
+            tokenCost: 11,
+            uniqueCode: 100 + i,
+            totalNominal: 110000,
+            status: "SUCCESS",
+            createdAt: i < 5 ? "2026-12-13T10:00:00+07:00" : "2026-10-05T10:00:00+07:00",
+        }));
+
+        const html = renderOrdersView({
+            state: {
+                orders: manyOrders,
+                orderFilter: "ALL",
+                orderSort: "NEWEST",
+                orderSearch: "",
+                orderVisibleCount: 50,
+                selectedOrderId: "ORD-0001",
+                orderActionSilent: false,
+            },
+        });
+
+        expect(html).toContain("All (65)");
+        expect(html).toContain("Showing 50 of 65 matching orders");
+        expect(html).toContain("Load More (+15)");
+        expect(html).toContain("Era 3 · Brazil");
+        expect(html).toContain("COGS");
+        expect(classifyOrderEra(manyOrders[0]).id).toBe("ERA3");
+        expect(classifyOrderEra(manyOrders[10]).id).toBe("ERA2");
+    });
+});

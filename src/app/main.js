@@ -30,6 +30,7 @@ const state = {
     orderFilter: "ALL",
     orderSort: "NEEDS_FIRST",
     orderSearch: "",
+    orderVisibleCount: 50,
     selectedOrderId: null,
     orderActionSilent: false,
 

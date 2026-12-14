@@ -15,6 +15,7 @@ import {
     wireCustomSelects,
     wirePillGroup,
 } from "../components.js";
+import { CURRENT_BRAZIL_RATES, DEC12_BRAZIL_BATCH_ENTRIES, resolveEffectiveRates } from "../eraCost.js";
 
 const AUTO_ORDER_TYPES = new Set(["HIVE_SALE", "REFUND_REVERSAL"]);
 
@@ -34,7 +35,8 @@ export const MINECOIN_PRESETS = [
     { id: "mc_1020", label: "49K / 1,020 MC", minecoins: 1020, idrCost: 49000, fxOut: 0, itemName: "1020 Minecoins" },
     { id: "mc_1720", label: "70K / 1,720 MC", minecoins: 1720, idrCost: 70000, fxOut: 0, itemName: "1720 Minecoins" },
     { id: "mc_320", label: "40K / 320 MC", minecoins: 320, idrCost: 40000, fxOut: 0, itemName: "320 Minecoins" },
-    { id: "mc_brl_3500", label: "BRL 3,500 MC", minecoins: 3500, idrCost: 0, fxOut: 60, itemName: "3500 Minecoins" },
+    { id: "mc_brl_3500", label: "BRL 3,500 MC (R$ 49.99)", minecoins: 3500, idrCost: 0, fxOut: 49.99, itemName: "3500 Minecoins" },
+    { id: "mc_brl_320", label: "BRL 320 MC (R$ 5.90)", minecoins: 320, idrCost: 0, fxOut: 5.9, itemName: "320 Minecoins" },
 ];
 
 export const TOKEN_PRESETS = [
@@ -368,7 +370,7 @@ export function renderQuickLogModalHtml(draft) {
     const accountOpts = buildDynamicAccountOptions(draft.accounts || [], [], "picker");
     const defaultAccount = draft.accountName || accountOpts.find((o) => o.value !== "__NONE__")?.value || "__NONE__";
     const channel = draft.paymentChannel || (mode === "FX_DEPOSIT" || mode === "PRIVE" ? "BANK" : "QRIS");
-    const tokenRate = Number(draft.rates?.tokenRateIdr) || 1773.05;
+    const tokenRate = Number(draft.rates?.tokenRateIdr) || CURRENT_BRAZIL_RATES.tokenRateIdr;
 
     let bodyHtml = "";
     if (mode === "COIN_SALE") {
@@ -427,11 +429,11 @@ export function renderQuickLogModalHtml(draft) {
           <div class="grid-2">
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>BRL Deposited (R$)</span>
-              <input id="ql-fx-in" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxIn ?? 50)}" required />
+              <input id="ql-fx-in" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxIn ?? 130)}" required />
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>Cash Out (Rp)</span>
-              <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 156000)}" required />
+              <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 330893)}" required />
             </label>
           </div>
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
@@ -746,7 +748,7 @@ export function openQuickLogModal(ctx, defaultMode = "COIN_SALE") {
                     if (!preset) return;
                     applyMinecoinPresetToPanel(panel, draft.mode, preset);
                     if (draft.mode === "COIN_SALE" && preset.fxOut > 0) {
-                        const rate = Number(draft.rates?.minecoinRateIdr) || 14.8;
+                        const rate = Number(draft.rates?.minecoinRateIdr) || CURRENT_BRAZIL_RATES.minecoinRateIdr;
                         const capEl = panel.querySelector("#ql-cap-cost");
                         if (capEl) capEl.value = String(Math.round(preset.minecoins * rate));
                     }
@@ -931,7 +933,8 @@ export function renderLedgerView(ctx) {
         state.financeSummary?.accountWallets || [],
         "filter"
     );
-    const rates = state.ledgerRates || state.financeSummary?.weightedRates;
+    const rawRates = state.ledgerRates || state.financeSummary?.weightedRates;
+    const rates = resolveEffectiveRates(rawRates);
     const pagination = state.ledgerPagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
     const entries = state.ledgerEntries || [];
 
@@ -943,6 +946,9 @@ export function renderLedgerView(ctx) {
             <div style="font-size:12.5px;color:var(--text-muted);">Tracks Bank Cash, BRL (Active), TRY (History), Minecoins &amp; Gift Tokens</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btn-seed-dec12-brazil" class="btn btn-sm btn-secondary btn-pill">
+              Log Dec 12 Brazil Batch
+            </button>
             <button type="button" id="btn-refresh-ledger" class="btn btn-sm btn-secondary btn-pill">
               ${ICONS.refresh}<span>${state.ledgerLoading ? "Syncing..." : "Refresh"}</span>
             </button>
@@ -1087,6 +1093,27 @@ export function bindLedgerView(rootEl, ctx) {
 
     viewRoot.querySelector("#btn-open-quicklog")?.addEventListener("click", () => {
         openQuickLogModal(ctx, "COIN_SALE");
+    });
+
+    viewRoot.querySelector("#btn-seed-dec12-brazil")?.addEventListener("click", () => {
+        openConfirmModal({
+            title: "Log Dec 12 Brazil Batch (zwushstore)?",
+            message:
+                "Posts 5 verified Dec 12 entries to your ledger: 130 BRL (Rp 330.893), 2x 3,500 MC (R$ 49.99 each), 1x 320 MC (R$ 5.90), and 50 Gift Tokens (5,990 MC). Leaves R$ 24.12 & 1,330 MC remaining on zwushstore.",
+            confirmLabel: "Post 5 Entries",
+            confirmTone: "btn-primary",
+            onConfirm: async () => {
+                for (const entry of DEC12_BRAZIL_BATCH_ENTRIES) {
+                    await apiPost("/api/admin/ledger", entry);
+                }
+                showToast("Logged Dec 12 Brazil batch (5 entries)", "success");
+                if (typeof ctx.refreshDashboardData === "function") {
+                    await ctx.refreshDashboardData({ quiet: true });
+                } else {
+                    await reloadLedger();
+                }
+            },
+        });
     });
 
     viewRoot.querySelector("#btn-refresh-ledger")?.addEventListener("click", () => {
