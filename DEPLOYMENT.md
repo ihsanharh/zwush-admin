@@ -7,6 +7,7 @@ custom deploy command to:
 bun run deploy
 ```
 
-The script builds the JavaScript and CSS assets, then deploys `./public` with
-`wrangler pages deploy`. Do not use `wrangler deploy`, which targets Workers
-and requires a Worker entry point or assets configuration.
+The script uses the repository-pinned Wrangler binary to build the JavaScript
+and CSS assets, then deploy `./public` with `wrangler pages deploy`. Do not use
+`wrangler deploy`, which targets Workers and requires a Worker entry point or
+assets configuration.
