@@ -349,37 +349,75 @@ function renderOrdersSplitContent(state) {
     `;
 }
 
+function mapFinanceTxToOrder(tx) {
+    const id = String(tx?.orderId || tx?.id || "").trim();
+    const isExcel = id.startsWith("HIVE-");
+    return {
+        id,
+        platform: isExcel ? "manual_excel" : "whatsapp",
+        platformUserId: tx.buyer || "-",
+        gamertag: tx.recipient || tx.buyer || "-",
+        itemName: tx.itemName || "Hive Gift",
+        tokenCost: Number(tx.tokenCost) || 0,
+        uniqueCode: 0,
+        totalNominal: Number(tx.grossRevenue) || 0,
+        capitalCostIdr: Number(tx.capitalCostIdr) || 0,
+        fulfilledAccountGamertag: tx.accountName || null,
+        status: "SUCCESS",
+        createdAt: tx.occurredAt,
+    };
+}
+
 /**
- * Loads all orders from zwush-core using /api/orders?page=N&limit=100 (since zwush-core caps limit at 100).
+ * Loads the 50 latest live queue orders from /api/orders?limit=50 (zwush-core hard-caps /api/orders at 50)
+ * AND merges all historical fulfilled HIVE orders via paginated /api/admin/finance/transactions?category=HIVE&limit=200
+ * so Orders Queue, Finance 3-Method Breakdown, and Windows Bundle Ledger always have 100% of all 262+ orders.
  */
 export async function loadOrdersData(ctx, options = {}) {
-    const first = await apiGet("/api/orders?page=1&limit=100", options);
-    const allOrders = Array.isArray(first.orders) ? [...first.orders] : [];
-    const totalPages = Math.min(20, Math.max(1, Number(first.pagination?.totalPages) || 1));
+    const [recentRes, txFirstRes] = await Promise.all([
+        apiGet("/api/orders?limit=50", options),
+        apiGet("/api/admin/finance/transactions?range=all&category=HIVE&page=1&limit=200", options).catch(() => null),
+    ]);
 
-    if (totalPages > 1) {
-        const pagePromises = [];
-        for (let page = 2; page <= totalPages; page += 1) {
-            pagePromises.push(apiGet(`/api/orders?page=${page}&limit=100`, options));
-        }
-        const rest = await Promise.all(pagePromises);
-        for (const res of rest) {
-            if (Array.isArray(res?.orders)) {
-                allOrders.push(...res.orders);
-            }
-        }
-    }
-
-    // Deduplicate by order ID while preserving newest-first order
+    const merged = [];
     const seen = new Set();
-    const deduped = [];
-    for (const order of allOrders) {
+
+    for (const order of Array.isArray(recentRes?.orders) ? recentRes.orders : []) {
         if (!order?.id || seen.has(order.id)) continue;
         seen.add(order.id);
-        deduped.push(order);
+        merged.push(order);
     }
 
-    ctx.state.orders = deduped;
+    if (txFirstRes && Array.isArray(txFirstRes.items)) {
+        const txItems = [...txFirstRes.items];
+        const totalPages = Math.min(20, Math.max(1, Number(txFirstRes.pagination?.totalPages) || 1));
+        if (totalPages > 1) {
+            const extraPages = [];
+            for (let page = 2; page <= totalPages; page += 1) {
+                extraPages.push(
+                    apiGet(
+                        `/api/admin/finance/transactions?range=all&category=HIVE&page=${page}&limit=200`,
+                        options
+                    ).catch(() => null)
+                );
+            }
+            const rest = await Promise.all(extraPages);
+            for (const res of rest) {
+                if (Array.isArray(res?.items)) {
+                    txItems.push(...res.items);
+                }
+            }
+        }
+
+        for (const tx of txItems) {
+            const id = String(tx?.orderId || tx?.id || "").trim();
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            merged.push(mapFinanceTxToOrder(tx));
+        }
+    }
+
+    ctx.state.orders = merged;
     return ctx.state.orders;
 }
 

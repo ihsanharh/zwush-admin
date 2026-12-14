@@ -268,23 +268,38 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
 });
 
 describe("Orders full-history loader & pagination (src/app/views/orders.js)", () => {
-    it("fetches all pages via /api/orders?page=N&limit=100 (working around zwush-core 100-row cap) and renders era margins + Load More", async () => {
+    it("merges /api/orders?limit=50 with paginated /api/admin/finance/transactions?category=HIVE&limit=200 (working around /api/orders 50-row cap) and renders era margins + Load More", async () => {
         const requestedUrls: string[] = [];
         const fakeFetcher = async (url: string) => {
             requestedUrls.push(url);
+            if (url.startsWith("/api/orders")) {
+                return new Response(
+                    JSON.stringify({
+                        success: true,
+                        orders: [
+                            { id: "ORD-LIVE-1", status: "PENDING_PAYMENT", totalNominal: 79000, tokenCost: 11, createdAt: "2026-12-14T10:00:00Z" },
+                            { id: "ORD-SHARED", status: "SUCCESS", totalNominal: 110000, tokenCost: 11, createdAt: "2026-12-13T10:00:00Z" },
+                        ],
+                    }),
+                    { status: 200, headers: { "Content-Type": "application/json" } }
+                );
+            }
             const pageMatch = url.match(/page=(\d+)/);
             const page = pageMatch ? Number(pageMatch[1]) : 1;
-            const pageOrders =
+            const items =
                 page === 1
-                    ? [{ id: "ORD-P1-A" }, { id: "ORD-P1-B" }]
-                    : page === 2
-                    ? [{ id: "ORD-P2-A" }]
-                    : [{ id: "ORD-P3-A" }];
+                    ? [
+                          { orderId: "ORD-SHARED", grossRevenue: 110000, capitalCostIdr: 48517, tokenCost: 11, occurredAt: "2026-12-13T10:00:00Z", buyer: "Steve", recipient: "Steve", itemName: "Hive+" },
+                          { orderId: "ORD-WIN-1", grossRevenue: 95000, capitalCostIdr: 59500, tokenCost: 10, occurredAt: "2026-11-20T10:00:00Z", buyer: "Alex", recipient: "Alex", itemName: "Mount" },
+                      ]
+                    : [
+                          { orderId: "HIVE-0001", grossRevenue: 33000, capitalCostIdr: 12500, tokenCost: 5, occurredAt: "2026-05-26T14:24:00Z", buyer: "Rivan", recipient: "Alexela", itemName: "Pet" },
+                      ];
             return new Response(
                 JSON.stringify({
                     success: true,
-                    orders: pageOrders,
-                    pagination: { page, limit: 100, total: 262, totalPages: 3 },
+                    items,
+                    pagination: { page, limit: 200, total: 256, totalPages: 2 },
                 }),
                 { status: 200, headers: { "Content-Type": "application/json" } }
             );
@@ -293,11 +308,12 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
         const ctx = { state: { orders: [] as any[] } };
         const loaded = await loadOrdersData(ctx, { fetcher: fakeFetcher as typeof fetch });
         expect(requestedUrls).toEqual([
-            "/api/orders?page=1&limit=100",
-            "/api/orders?page=2&limit=100",
-            "/api/orders?page=3&limit=100",
+            "/api/orders?limit=50",
+            "/api/admin/finance/transactions?range=all&category=HIVE&page=1&limit=200",
+            "/api/admin/finance/transactions?range=all&category=HIVE&page=2&limit=200",
         ]);
-        expect(loaded.map((o: any) => o.id)).toEqual(["ORD-P1-A", "ORD-P1-B", "ORD-P2-A", "ORD-P3-A"]);
+        expect(loaded.map((o: any) => o.id)).toEqual(["ORD-LIVE-1", "ORD-SHARED", "ORD-WIN-1", "HIVE-0001"]);
+        expect(loaded.find((o: any) => o.id === "HIVE-0001")?.platform).toBe("manual_excel");
 
         // 65 orders should render Load More (+15) and full All (65) count
         const manyOrders = Array.from({ length: 65 }, (_, i) => ({

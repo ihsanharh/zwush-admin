@@ -700,6 +700,25 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
         ledgerEntries.length > 0 || !isStaleTurkeyFallbackRate(base.weightedRates) ? liveRates.tokenRateIdr : null;
 
     const eraBreakdown = buildEraBreakdown(allSuccessOrders, liveBrazilRate);
+
+    // Safety guard: if `orders` is still a partial subset (e.g. only 50 recent rows while server summary already has full 256+ seeded orders),
+    // preserve the complete server All-Time performance/matrix/categories while still updating latest-restock rates & Brazil-only filter!
+    const serverHiveCat = Array.isArray(base.categories) ? base.categories.find((c) => c.code === "HIVE") : null;
+    const serverHiveCount = Number(serverHiveCat?.salesCount) || 0;
+    const isPartialOrderSubset =
+        !brazilEraOnly &&
+        serverHiveCount > allSuccessOrders.length &&
+        Number(base.performance?.capitalCost) > 0;
+    if (isPartialOrderSubset) {
+        return {
+            ...base,
+            weightedRates: liveRates,
+            eraBreakdown,
+            brazilEraOnly,
+            eraReconciled: true,
+        };
+    }
+
     const scopedSuccessOrders = brazilEraOnly
         ? allSuccessOrders.filter((o) => classifyOrderEra(o).id === "ERA3")
         : allSuccessOrders;
