@@ -9,6 +9,7 @@
     "build:js": "bun build ./src/app/main.js --outfile ./public/app.js --minify --target browser",
     "build:css": "./node_modules/.bin/tailwindcss -i ./src/input.css -o ./public/tailwind.min.css --minify",
     "build": "bun run build:js && bun run build:css",
+    "deploy": "bun run build && bunx wrangler deploy",
     "test": "bun test"
   },
   "devDependencies": {

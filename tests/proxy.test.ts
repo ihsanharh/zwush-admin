@@ -6,6 +6,7 @@ import {
     proxyAdminApiRequest,
 } from "../lib/proxy";
 import { onRequest } from "../functions/api/[[path]]";
+import worker from "../worker";
 
 describe("zwush-admin BFF proxy allowlist & security headers", () => {
     it("allows admin auth, push, finance, ledger, maintenance, orders, accounts, vouchers, banners, and catalog sync", () => {
@@ -188,11 +189,30 @@ describe("zwush-admin BFF proxy allowlist & security headers", () => {
         expect(res.status).toBe(413);
     });
 
-    it("Pages Function onRequest delegates to proxyAdminApiRequest with env secrets", async () => {
+    it("Worker API handler delegates to proxyAdminApiRequest with env secrets", async () => {
         const res = await onRequest({
             request: new Request("https://dash-ihfeuba.zwush.store/api/webhook/gopay", { method: "POST" }),
             env: { CORE_API_URL: "https://zwush.ihsanharh.com", WEBHOOK_SECRET: "top_secret" },
         });
         expect(res.status).toBe(403);
+    });
+
+    it("Worker fetch routes API requests and delegates static assets", async () => {
+        let assetUrl = "";
+        const res = await worker.fetch(
+            new Request("https://dash-ihfeuba.zwush.store/app.js"),
+            {
+                CORE_API_URL: "https://zwush.ihsanharh.com",
+                WEBHOOK_SECRET: "top_secret",
+                ASSETS: {
+                    fetch: async (input: RequestInfo | URL) => {
+                        assetUrl = input instanceof Request ? input.url : String(input);
+                        return new Response("asset");
+                    },
+                },
+            }
+        );
+        expect(assetUrl).toBe("https://dash-ihfeuba.zwush.store/app.js");
+        expect(await res.text()).toBe("asset");
     });
 });
