@@ -60,11 +60,80 @@ const MODE_ALIASES = {
 };
 
 const CHANNEL_OPTIONS = [
-    { value: "QRIS", label: "QRIS" },
+    { value: "QRIS", label: "QRIS (GoPay Merchant)" },
+    { value: "BANK", label: "BANK (m-Banking)" },
     { value: "DANA", label: "DANA" },
     { value: "GOPAY", label: "GOPAY" },
-    { value: "BANK", label: "BANK" },
 ];
+
+export const BALANCE_CHANNELS = [
+    { key: "BANK", label: "m-Banking (BANK)", hint: "Bank card / m-banking saldo" },
+    { key: "QRIS", label: "GoPay Merchant (QRIS)", hint: "Pending & unsettled QRIS sales" },
+    { key: "DANA", label: "DANA", hint: "DANA e-wallet saldo" },
+    { key: "GOPAY", label: "GoPay Personal", hint: "Personal GoPay saldo" },
+];
+
+/**
+ * Computes exact BANK_ADJUSTMENT payloads needed to sync dashboard channels to actual real-world balances.
+ */
+export function buildBalanceSyncPayloads(currentChannels = {}, targetChannels = {}, note = "") {
+    const payloads = [];
+    const cleanNote = String(note || "").trim();
+    for (const ch of BALANCE_CHANNELS) {
+        const rawTarget = targetChannels[ch.key];
+        if (rawTarget === "" || rawTarget === null || rawTarget === undefined) continue;
+        const cur = Math.round(Number(currentChannels?.[ch.key]) || 0);
+        const target = Math.max(0, Math.round(Number(rawTarget) || 0));
+        const diff = target - cur;
+        if (diff === 0) continue;
+        payloads.push({
+            type: "BANK_ADJUSTMENT",
+            description: cleanNote
+                ? `${cleanNote} (${ch.label})`
+                : `Balance Sync: ${ch.label} -> ${fmtRp(target)}`,
+            accountName: null,
+            paymentChannel: ch.key,
+            cashIn: diff > 0 ? diff : 0,
+            cashOut: diff < 0 ? Math.abs(diff) : 0,
+        });
+    }
+    return payloads;
+}
+
+/**
+ * Builds a paired settlement/transfer (e.g., GoPay Merchant QRIS payout -> m-Banking BANK) that keeps total cash unchanged.
+ */
+export function buildChannelTransferPayloads(amountIdr, fromChannel = "QRIS", toChannel = "BANK", note = "") {
+    const amount = Math.round(Number(amountIdr) || 0);
+    if (amount <= 0) {
+        throw new Error("Transfer amount must be greater than Rp 0");
+    }
+    const from = String(fromChannel || "QRIS").toUpperCase();
+    const to = String(toChannel || "BANK").toUpperCase();
+    if (from === to) {
+        throw new Error("Source and destination channels must be different");
+    }
+    const labelOf = (code) => BALANCE_CHANNELS.find((c) => c.key === code)?.label || code;
+    const prefix = String(note || "").trim() || "Merchant Settlement";
+    return [
+        {
+            type: "BANK_ADJUSTMENT",
+            description: `${prefix} Out (${labelOf(from)} -> ${labelOf(to)})`,
+            accountName: null,
+            paymentChannel: from,
+            cashIn: 0,
+            cashOut: amount,
+        },
+        {
+            type: "BANK_ADJUSTMENT",
+            description: `${prefix} In (${labelOf(from)} -> ${labelOf(to)})`,
+            accountName: null,
+            paymentChannel: to,
+            cashIn: amount,
+            cashOut: 0,
+        },
+    ];
+}
 
 const ADJUST_KIND_OPTIONS = [
     { value: "CASHBACK_INTEREST", label: "Cashback / Interest (+)" },
@@ -829,6 +898,230 @@ export function openQuickLogModal(ctx, defaultMode = "COIN_SALE") {
 }
 
 /**
+ * Renders the Sync Real Balances (m-Banking & GoPay Merchant) & Settlement modal HTML.
+ */
+export function renderBalanceSyncModalHtml({ tab = "sync", channels = {}, fromChannel = "QRIS", toChannel = "BANK" } = {}) {
+    const safeChannels = {
+        BANK: Math.round(Number(channels?.BANK) || 0),
+        QRIS: Math.round(Number(channels?.QRIS) || 0),
+        DANA: Math.round(Number(channels?.DANA) || 0),
+        GOPAY: Math.round(Number(channels?.GOPAY) || 0),
+    };
+    const currentTotal = safeChannels.BANK + safeChannels.QRIS + safeChannels.DANA + safeChannels.GOPAY;
+
+    const bodyHtml =
+        tab === "transfer"
+            ? `
+              <form id="bs-transfer-form" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="recessed" style="padding:10px 12px;font-size:12px;color:var(--text-secondary);">
+                  Record a payout from <strong>GoPay Merchant (QRIS)</strong> into your <strong>m-Banking (BANK)</strong>. Total store cash stays identical while each channel stays matched.
+                </div>
+                <div class="grid-2">
+                  <div style="display:flex;flex-direction:column;gap:4px;">
+                    <span style="font-size:12px;font-weight:700;">From Channel</span>
+                    ${renderCustomSelect({ id: "bs-from", options: CHANNEL_OPTIONS, value: fromChannel, action: "bs-set-from" })}
+                  </div>
+                  <div style="display:flex;flex-direction:column;gap:4px;">
+                    <span style="font-size:12px;font-weight:700;">To Channel</span>
+                    ${renderCustomSelect({ id: "bs-to", options: CHANNEL_OPTIONS, value: toChannel, action: "bs-set-to" })}
+                  </div>
+                </div>
+                <div class="grid-2">
+                  <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+                    <span>Settled Amount (Rp)</span>
+                    <input id="bs-transfer-amount" type="number" min="1" class="field-input mono" value="${safeChannels[fromChannel] > 0 ? safeChannels[fromChannel] : ""}" placeholder="e.g. 250000" required />
+                  </label>
+                  <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+                    <span>Note (optional)</span>
+                    <input id="bs-transfer-note" type="text" class="field-input" value="GoPay Merchant Payout" />
+                  </label>
+                </div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">
+                  <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+                  <button type="submit" id="bs-transfer-submit" class="btn btn-primary">Record Payout Transfer</button>
+                </div>
+              </form>
+            `
+            : `
+              <form id="bs-sync-form" style="display:flex;flex-direction:column;gap:12px;">
+                <div class="recessed" style="padding:10px 12px;font-size:12px;color:var(--text-secondary);">
+                  Enter the exact real balances currently shown in your <strong>m-Banking</strong> and <strong>GoPay Merchant</strong>. Zwush Vault automatically logs only the difference so future QRIS sales, BRL restocks, and Prive stay 100% in sync.
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                  ${BALANCE_CHANNELS.map(
+                      (ch) => `
+                        <div class="recessed" style="padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+                          <div style="min-width:160px;">
+                            <div style="font-size:12.5px;font-weight:800;">${esc(ch.label)}</div>
+                            <div class="mono" style="font-size:11.5px;color:var(--text-muted);">Current: ${fmtRp(safeChannels[ch.key])} &middot; ${esc(ch.hint)}</div>
+                          </div>
+                          <input
+                            id="bs-ch-${esc(ch.key)}"
+                            data-bs-channel="${esc(ch.key)}"
+                            type="number"
+                            min="0"
+                            class="field-input mono"
+                            style="width:170px;text-align:right;font-weight:800;"
+                            value="${safeChannels[ch.key]}"
+                            aria-label="${esc(ch.label)} actual balance"
+                          />
+                        </div>
+                      `
+                  ).join("")}
+                </div>
+                <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+                  <span>Reconciliation Note (optional)</span>
+                  <input id="bs-sync-note" type="text" class="field-input" placeholder="e.g. Opening balance sync with m-Banking & GoPay Merchant" />
+                </label>
+                <div id="bs-sync-preview" class="recessed" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center;font-size:12.5px;">
+                  <span>Current Total: <strong class="mono">${fmtRp(currentTotal)}</strong></span>
+                  <span>New Total: <strong id="bs-new-total" class="mono" style="color:var(--success);">${fmtRp(currentTotal)}</strong></span>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding-top:4px;">
+                  <button type="button" id="bs-open-cashback" class="btn btn-sm btn-ghost">Cashback / Capital Injection &rarr;</button>
+                  <div style="display:flex;gap:8px;">
+                    <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+                    <button type="submit" id="bs-sync-submit" class="btn btn-primary">Apply Balance Sync</button>
+                  </div>
+                </div>
+              </form>
+            `;
+
+    return `
+      <div class="modal-panel" style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:16px;font-weight:900;">Bank &amp; GoPay Merchant Sync</h3>
+            <div style="font-size:11.5px;color:var(--text-muted);">Match dashboard cash to your real m-Banking &amp; GoPay Merchant</div>
+          </div>
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" data-bs-tab="sync" class="btn btn-sm btn-pill ${tab === "sync" ? "btn-primary" : "btn-secondary"}">Sync Real Balances</button>
+          <button type="button" data-bs-tab="transfer" class="btn btn-sm btn-pill ${tab === "transfer" ? "btn-primary" : "btn-secondary"}">Settle GoPay &rarr; m-Banking</button>
+        </div>
+        ${bodyHtml}
+      </div>
+    `;
+}
+
+/**
+ * Opens the interactive Bank & GoPay Merchant Balance Sync / Settlement modal.
+ */
+export function openBalanceSyncModal(ctx, initialTab = "sync") {
+    const channels = ctx.state.financeSummary?.channels || { BANK: 0, QRIS: 0, DANA: 0, GOPAY: 0 };
+    const draft = {
+        tab: initialTab === "transfer" ? "transfer" : "sync",
+        fromChannel: "QRIS",
+        toChannel: "BANK",
+    };
+
+    const mount = () => {
+        const html = renderBalanceSyncModalHtml({
+            tab: draft.tab,
+            channels,
+            fromChannel: draft.fromChannel,
+            toChannel: draft.toChannel,
+        });
+
+        openModal(html, (panel) => {
+            const cleanupSelects = wireCustomSelects(panel, (act, val) => {
+                if (act === "bs-set-from") draft.fromChannel = val;
+                if (act === "bs-set-to") draft.toChannel = val;
+            });
+
+            panel.querySelectorAll("[data-bs-tab]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    draft.tab = btn.getAttribute("data-bs-tab") || "sync";
+                    mount();
+                });
+            });
+
+            panel.querySelector("#bs-open-cashback")?.addEventListener("click", () => {
+                closeModal();
+                openQuickLogModal(ctx, "BANK_ADJUST");
+            });
+
+            const updateTotalPreview = () => {
+                let total = 0;
+                panel.querySelectorAll("[data-bs-channel]").forEach((inp) => {
+                    total += Math.max(0, Math.round(Number(inp.value) || 0));
+                });
+                const el = panel.querySelector("#bs-new-total");
+                if (el) el.textContent = fmtRp(total);
+            };
+            panel.querySelectorAll("[data-bs-channel]").forEach((inp) => {
+                inp.addEventListener("input", updateTotalPreview);
+            });
+
+            const syncForm = panel.querySelector("#bs-sync-form");
+            syncForm?.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const targets = {};
+                panel.querySelectorAll("[data-bs-channel]").forEach((inp) => {
+                    targets[inp.getAttribute("data-bs-channel")] = inp.value;
+                });
+                const note = panel.querySelector("#bs-sync-note")?.value || "";
+                const payloads = buildBalanceSyncPayloads(channels, targets, note);
+                if (payloads.length === 0) {
+                    showToast("All balances already match", "info");
+                    closeModal();
+                    return;
+                }
+                const submitBtn = panel.querySelector("#bs-sync-submit");
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    for (const p of payloads) {
+                        await apiPost("/api/admin/ledger", p);
+                    }
+                    closeModal();
+                    showToast(`Synced ${payloads.length} channel balance(s)`, "success");
+                    if (typeof ctx.refreshDashboardData === "function") {
+                        await ctx.refreshDashboardData({ quiet: true });
+                    }
+                } catch (err) {
+                    showToast(err?.message || "Failed syncing balances", "error");
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
+
+            const transferForm = panel.querySelector("#bs-transfer-form");
+            transferForm?.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const amt = panel.querySelector("#bs-transfer-amount")?.value;
+                const note = panel.querySelector("#bs-transfer-note")?.value || "";
+                let payloads;
+                try {
+                    payloads = buildChannelTransferPayloads(amt, draft.fromChannel, draft.toChannel, note);
+                } catch (err) {
+                    showToast(err?.message || "Invalid transfer input", "error");
+                    return;
+                }
+                const submitBtn = panel.querySelector("#bs-transfer-submit");
+                if (submitBtn) submitBtn.disabled = true;
+                try {
+                    for (const p of payloads) {
+                        await apiPost("/api/admin/ledger", p);
+                    }
+                    closeModal();
+                    showToast(`Recorded ${fmtRp(Number(amt))} transfer`, "success");
+                    if (typeof ctx.refreshDashboardData === "function") {
+                        await ctx.refreshDashboardData({ quiet: true });
+                    }
+                } catch (err) {
+                    showToast(err?.message || "Failed recording transfer", "error");
+                    if (submitBtn) submitBtn.disabled = false;
+                }
+            });
+
+            return cleanupSelects;
+        });
+    };
+
+    mount();
+}
+
+/**
  * Fetches paginated ledger entries and weighted rates from /api/admin/ledger.
  */
 export async function loadLedgerData(ctx, options = {}) {
@@ -946,6 +1239,9 @@ export function renderLedgerView(ctx) {
             <div style="font-size:12.5px;color:var(--text-muted);">Tracks Bank Cash, BRL (Active), TRY (History), Minecoins &amp; Gift Tokens</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="btn-sync-bank-ledger" class="btn btn-sm btn-secondary btn-pill" style="border-color:var(--accent);color:var(--accent-text);">
+              Sync Bank &amp; GoPay
+            </button>
             <button type="button" id="btn-seed-dec12-brazil" class="btn btn-sm btn-secondary btn-pill">
               Log Dec 12 Brazil Batch
             </button>
@@ -1093,6 +1389,10 @@ export function bindLedgerView(rootEl, ctx) {
 
     viewRoot.querySelector("#btn-open-quicklog")?.addEventListener("click", () => {
         openQuickLogModal(ctx, "COIN_SALE");
+    });
+
+    viewRoot.querySelector("#btn-sync-bank-ledger")?.addEventListener("click", () => {
+        openBalanceSyncModal(ctx, "sync");
     });
 
     viewRoot.querySelector("#btn-seed-dec12-brazil")?.addEventListener("click", () => {

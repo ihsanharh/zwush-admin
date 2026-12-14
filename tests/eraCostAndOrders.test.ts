@@ -13,6 +13,11 @@ import {
 } from "../src/app/eraCost.js";
 import { loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
 import { renderFinanceView } from "../src/app/views/finance.js";
+import {
+    buildBalanceSyncPayloads,
+    buildChannelTransferPayloads,
+    renderBalanceSyncModalHtml,
+} from "../src/app/views/ledger.js";
 
 describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
     it("embeds all 93 exact Excel HIVE capital costs summing to Rp 1.310.435", () => {
@@ -46,7 +51,7 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
             status: "SUCCESS",
             tokenCost: 10,
             totalNominal: 70000,
-            createdAt: "2026-08-29T16:59:00.000Z", // 23:59 WIB Aug 29
+            createdAt: "2026-11-12T16:59:00.000Z", // 23:59 WIB Nov 12 (still Era 1 Turkey)
         };
         const c1fb = computeOrderCost(era1FallbackOrder);
         expect(c1fb.era.id).toBe("ERA1");
@@ -59,7 +64,7 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
             status: "SUCCESS",
             tokenCost: 11,
             totalNominal: 110000,
-            createdAt: "2026-08-30T00:00:00+07:00",
+            createdAt: "2026-11-13T00:00:00+07:00", // Nov 13 WIB start of Era 2 Windows Bundle
         };
         const c2 = computeOrderCost(era2Order);
         expect(c2.era.id).toBe("ERA2");
@@ -93,7 +98,7 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
             status: "SUCCESS",
             tokenCost: 10,
             totalNominal: 95000,
-            createdAt: Date.parse("2026-10-15T10:00:00+07:00"),
+            createdAt: Date.parse("2026-11-20T10:00:00+07:00"),
         };
         expect(classifyOrderEra(epochMsEra2).id).toBe("ERA2");
     });
@@ -133,7 +138,7 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
 
         const orders = [
             { id: "HIVE-0001", platform: "manual_excel", status: "SUCCESS", tokenCost: 5, totalNominal: 33000, createdAt: "2026-05-26T14:24:00.000Z" },
-            { id: "ORD-E2", platform: "whatsapp", status: "SUCCESS", tokenCost: 20, totalNominal: 200000, createdAt: "2026-10-10T10:00:00+07:00" },
+            { id: "ORD-E2", platform: "whatsapp", status: "SUCCESS", tokenCost: 20, totalNominal: 200000, createdAt: "2026-11-20T10:00:00+07:00" },
             { id: "ORD-E3", platform: "web", status: "SUCCESS", tokenCost: 10, totalNominal: 100000, createdAt: "2026-12-13T10:00:00+07:00" },
             { id: "ORD-CANCEL", platform: "web", status: "CANCELLED", tokenCost: 10, totalNominal: 100000, createdAt: "2026-12-13T11:00:00+07:00" },
         ];
@@ -190,7 +195,7 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
             uniqueCode: 100 + i,
             totalNominal: 110000,
             status: "SUCCESS",
-            createdAt: i < 5 ? "2026-12-13T10:00:00+07:00" : "2026-10-05T10:00:00+07:00",
+            createdAt: i < 5 ? "2026-12-13T10:00:00+07:00" : "2026-11-20T10:00:00+07:00",
         }));
 
         const html = renderOrdersView({
@@ -212,5 +217,43 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
         expect(html).toContain("COGS");
         expect(classifyOrderEra(manyOrders[0]).id).toBe("ERA3");
         expect(classifyOrderEra(manyOrders[10]).id).toBe("ERA2");
+    });
+});
+
+describe("Bank & GoPay Merchant Balance Sync and Settlement (src/app/views/ledger.js)", () => {
+    it("computes exact delta adjustments for changed channels and paired GoPay -> m-Banking settlement entries", () => {
+        const syncPayloads = buildBalanceSyncPayloads(
+            { BANK: 0, QRIS: 150000, DANA: 50000, GOPAY: 0 },
+            { BANK: 1250000, QRIS: 120000, DANA: 50000, GOPAY: 0 },
+            "Opening sync"
+        );
+        expect(syncPayloads.length).toBe(2);
+        expect(syncPayloads[0]).toMatchObject({
+            type: "BANK_ADJUSTMENT",
+            paymentChannel: "BANK",
+            cashIn: 1250000,
+            cashOut: 0,
+        });
+        expect(syncPayloads[1]).toMatchObject({
+            type: "BANK_ADJUSTMENT",
+            paymentChannel: "QRIS",
+            cashIn: 0,
+            cashOut: 30000,
+        });
+
+        const transferPayloads = buildChannelTransferPayloads(250000, "QRIS", "BANK", "GoPay Merchant Payout");
+        expect(transferPayloads.length).toBe(2);
+        expect(transferPayloads[0]).toMatchObject({ paymentChannel: "QRIS", cashIn: 0, cashOut: 250000 });
+        expect(transferPayloads[1]).toMatchObject({ paymentChannel: "BANK", cashIn: 250000, cashOut: 0 });
+
+        const syncHtml = renderBalanceSyncModalHtml({ tab: "sync", channels: { BANK: 0, QRIS: 0, DANA: 0, GOPAY: 0 } });
+        expect(syncHtml).toContain("m-Banking (BANK)");
+        expect(syncHtml).toContain("GoPay Merchant (QRIS)");
+        expect(syncHtml).not.toMatch(/<select\b/i);
+
+        const transferHtml = renderBalanceSyncModalHtml({ tab: "transfer", channels: { BANK: 500000, QRIS: 250000 } });
+        expect(transferHtml).toContain("Record Payout Transfer");
+        expect(transferHtml).toContain('data-zw-select="bs-from"');
+        expect(transferHtml).not.toMatch(/<select\b/i);
     });
 });

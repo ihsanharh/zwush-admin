@@ -15,7 +15,7 @@ import {
     renderSalesPerformanceCard,
 } from "./finance.js";
 import { CURRENT_BRAZIL_RATES } from "../eraCost.js";
-import { openQuickLogModal } from "./ledger.js";
+import { openBalanceSyncModal, openQuickLogModal } from "./ledger.js";
 import { countOrdersNeedingAction } from "./orders.js";
 
 const DEFAULT_RATE_FALLBACK = CURRENT_BRAZIL_RATES;
@@ -304,13 +304,14 @@ export function renderHomeView(ctx) {
     const channels = summary?.channels || { QRIS: 0, DANA: 0, GOPAY: 0, BANK: 0 };
 
     const channelCards = [
-        { name: "QRIS", tag: "Auto", amount: channels.QRIS || 0, color: "var(--text-primary)" },
+        { name: "BANK", tag: "m-Banking", amount: channels.BANK || 0, color: "var(--text-primary)" },
+        { name: "QRIS", tag: "GoPay Merchant", amount: channels.QRIS || 0, color: "var(--text-primary)" },
         { name: "DANA", tag: "Wallet", amount: channels.DANA || 0, color: "var(--text-primary)" },
         { name: "GOPAY", tag: "Wallet", amount: channels.GOPAY || 0, color: "var(--text-primary)" },
-        { name: "BANK", tag: "Transfer", amount: channels.BANK || 0, color: "var(--text-primary)" },
         { name: "Capital Injected", tag: "Equity", amount: summary?.capitalInjected || 0, color: "var(--text-primary)" },
         { name: "Total Prive", tag: "Drawn", amount: summary?.totalWithdrawn || 0, color: "var(--warning)" },
     ];
+    const needsOpeningSync = Boolean(summary) && Math.round(Number(summary.bankBalance) || 0) === 0;
 
     return `
       <div id="home-view-root" style="display:flex;flex-direction:column;gap:16px;">
@@ -369,13 +370,25 @@ export function renderHomeView(ctx) {
                 .join("")}
           </div>
 
+          ${
+              needsOpeningSync
+                  ? `<div class="recessed" style="padding:10px 12px;border-color:var(--accent);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
+                       <span style="color:var(--text-secondary);">
+                         <strong>Bank balance is Rp 0</strong> because your real m-Banking &amp; GoPay Merchant opening balances aren't synced in the ledger yet. Set them once to auto-track future sales &amp; restocks.
+                       </span>
+                       <button type="button" data-open-balance-sync="sync" class="btn btn-sm btn-primary btn-pill">Sync Real Balances</button>
+                     </div>`
+                  : ""
+          }
+
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:12px;border-top:1px solid var(--border);">
             <div style="display:flex;flex-wrap:wrap;gap:8px;">
               <button type="button" data-open-quicklog="COIN_SALE" class="btn btn-sm btn-primary btn-pill">+ Coin Sale</button>
               <button type="button" data-open-quicklog="FX_DEPOSIT" class="btn btn-sm btn-secondary btn-pill">+ Deposit BRL</button>
               <button type="button" data-open-quicklog="TOKEN_CONVERT" class="btn btn-sm btn-secondary btn-pill">+ Buy Tokens</button>
               <button type="button" data-open-quicklog="OP_COST" class="btn btn-sm btn-secondary btn-pill">+ OP / Prive</button>
-              <button type="button" data-open-quicklog="BANK_ADJUST" class="btn btn-sm btn-secondary btn-pill" style="border-color:var(--accent);color:var(--accent-text);">+ Reconcile Bank</button>
+              <button type="button" data-open-balance-sync="sync" class="btn btn-sm btn-secondary btn-pill" style="border-color:var(--accent);color:var(--accent-text);">+ Reconcile Bank</button>
+              <button type="button" data-open-balance-sync="transfer" class="btn btn-sm btn-secondary btn-pill">Settle GoPay &rarr; Bank</button>
             </div>
             <div style="display:flex;gap:8px;align-items:center;">
               <button type="button" id="btn-refresh-home" class="btn btn-sm btn-secondary btn-pill">
@@ -416,6 +429,12 @@ export function bindHomeView(rootEl, ctx) {
     viewRoot.querySelectorAll("[data-open-quicklog]").forEach((btn) => {
         btn.addEventListener("click", () => {
             openQuickLogModal(ctx, btn.getAttribute("data-open-quicklog"));
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-open-balance-sync]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            openBalanceSyncModal(ctx, btn.getAttribute("data-open-balance-sync") || "sync");
         });
     });
 

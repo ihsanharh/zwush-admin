@@ -1,13 +1,15 @@
 /**
  * Zwush Store 3-Era Historical Cost Basis & Margin Reconciliation.
  *
- * Era 1 (May 26 – Aug 29, 2026 WIB): Turkey regional pricing.
+ * Era 1 (May 26 – Nov 12, 2026 WIB): Turkey regional pricing.
+ *   - Flow: Store Bank (Rp) -> TRY -> Minecoins -> Gift Tokens.
  *   - 93 manual Excel orders (HIVE-0001..HIVE-0077) use exact recorded CAPITAL COST.
  *   - Remaining Era 1 orders use verified Excel Dashboard rate (Rp 1.773,05 / token).
- * Era 2 (Aug 30 – Dec 11, 2026 WIB): Minecraft Windows Bundle multi-account era.
- *   - Rp 49.000 (1.020 MC) + Rp 70.000 (1.720 MC) = Rp 119.000 once per account.
+ * Era 2 (Nov 13 – Dec 11, 2026 WIB): Minecraft Windows Bundle multi-account era.
+ *   - Flow: Direct Bank Card (Rp) -> Rp 49.000 (1.020 MC) + Rp 70.000 (1.720 MC) = Rp 119.000 once per account.
  *   - Max 20 Gift Tokens purchasable per account => Rp 5.950 / token.
  * Era 3 (Dec 12, 2026 WIB onwards): Brazil BRL era (zwushstore account).
+ *   - Flow: Store Bank (Rp) -> BRL -> Minecoins -> Gift Tokens.
  *   - 130 BRL purchased for Rp 330.893 => Rp 2.545,33 / BRL.
  *   - 2 x 3.500 MC @ R$ 49,99 + 1 x 320 MC @ R$ 5,90 = 7.320 MC for 105,88 BRL => Rp 36,82 / MC.
  *   - 50 Gift Tokens = 5.990 MC => Rp 4.410,67 / token (or live ledger rate once logged).
@@ -120,36 +122,36 @@ export const CURRENT_BRAZIL_RATES = Object.freeze({
     tokenRateIdr: ERA3_BRAZIL_TOKEN_RATE_IDR,
 });
 
-export const ERA2_START_MS = Date.parse("2026-08-30T00:00:00+07:00");
+export const ERA2_START_MS = Date.parse("2026-11-13T00:00:00+07:00");
 export const ERA3_START_MS = Date.parse("2026-12-12T00:00:00+07:00");
 
 export const ERA_DEFS = Object.freeze({
     ERA1: Object.freeze({
         id: "ERA1",
         shortLabel: "Era 1 · Turkey",
-        label: "Era 1 — Turkey (Excel + TRY)",
-        periodLabel: "May 26 – Aug 29, 2026",
+        label: "Era 1 — Turkey (Bank Rp → TRY → MC → Tok)",
+        periodLabel: "May 26 – Nov 12, 2026",
         badgeCls: "badge-muted",
         unitTokenCostIdr: ERA1_TURKEY_TOKEN_RATE_IDR,
-        costRule: "Exact Excel COGS (93 HIVE rows) · Rp 1.773/tok fallback",
+        costRule: "Bank (Rp) → TRY → MC → Tokens · 93 Excel exact + Rp 1.773/tok",
     }),
     ERA2: Object.freeze({
         id: "ERA2",
         shortLabel: "Era 2 · Win Bundle",
-        label: "Era 2 — Windows Bundle Multi-Account",
-        periodLabel: "Aug 30 – Dec 11, 2026",
+        label: "Era 2 — Windows Bundle (Bank Card Rp Direct)",
+        periodLabel: "Nov 13 – Dec 11, 2026",
         badgeCls: "badge-warning",
         unitTokenCostIdr: ERA2_BUNDLE_TOKEN_RATE_IDR,
-        costRule: "Rp 119.000 (49K + 70K) ÷ 20 max tok = Rp 5.950/tok",
+        costRule: "Bank Card (Rp) direct → 49K + 70K ÷ 20 max tok = Rp 5.950/tok",
     }),
     ERA3: Object.freeze({
         id: "ERA3",
         shortLabel: "Era 3 · Brazil",
-        label: "Era 3 — Brazil BRL (zwushstore)",
+        label: "Era 3 — Brazil (Bank Rp → BRL → MC → Tok)",
         periodLabel: "Dec 12, 2026 – Present",
         badgeCls: "badge-success",
         unitTokenCostIdr: ERA3_BRAZIL_TOKEN_RATE_IDR,
-        costRule: "130 BRL = Rp 330.893 · 7.320 MC · 50 tok = Rp 4.411/tok",
+        costRule: "Bank (Rp) → BRL → MC → Tokens · 130 BRL = Rp 330.893 (Rp 4.411/tok)",
     }),
 });
 
