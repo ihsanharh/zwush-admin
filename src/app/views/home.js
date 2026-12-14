@@ -14,7 +14,7 @@ import {
     loadFinanceSummary,
     renderSalesPerformanceCard,
 } from "./finance.js";
-import { CURRENT_BRAZIL_RATES } from "../eraCost.js";
+import { CURRENT_BRAZIL_RATES, DEFAULT_TOKEN_PRICING } from "../eraCost.js";
 import { openBalanceSyncModal, openQuickLogModal } from "./ledger.js";
 import { countOrdersNeedingAction } from "./orders.js";
 
@@ -66,21 +66,41 @@ function buildSparklineSvg(buckets = []) {
     `;
 }
 
-function computePriceBreakdown(qty, tokenRateIdr) {
+export function computePriceBreakdown(qty, tokenRateIdr, baseTokenPriceIdr, discountPercent) {
     const cleanQty = Math.max(1, Math.min(500, Math.round(Number(qty) || 5)));
+    const cleanBasePrice = Math.max(1000, Math.round(Number(baseTokenPriceIdr) || DEFAULT_TOKEN_PRICING.baseTokenPriceIdr));
+    const rawDiscount = discountPercent === "" || discountPercent === null || discountPercent === undefined
+        ? DEFAULT_TOKEN_PRICING.discountPercent
+        : Number(discountPercent);
+    const cleanDiscount = Number.isFinite(rawDiscount) ? Math.max(0, Math.min(90, Math.round(rawDiscount * 10) / 10)) : DEFAULT_TOKEN_PRICING.discountPercent;
+    const unitSellPrice = Math.round(cleanBasePrice * (1 - cleanDiscount / 100));
     const effectiveRate = Number(tokenRateIdr) || DEFAULT_RATE_FALLBACK.tokenRateIdr;
-    const finalPrice = cleanQty * 7000;
+    const baseTotal = cleanQty * cleanBasePrice;
+    const finalPrice = cleanQty * unitSellPrice;
     const specialPrice = Math.round(finalPrice * 0.9);
     const capitalCost = Math.round(cleanQty * effectiveRate);
     const estProfit = finalPrice - capitalCost;
     const estMargin = finalPrice > 0 ? Math.round((estProfit / finalPrice) * 100) : 0;
-    return { cleanQty, effectiveRate, finalPrice, specialPrice, capitalCost, estProfit, estMargin };
+    return {
+        cleanQty,
+        cleanBasePrice,
+        cleanDiscount,
+        unitSellPrice,
+        effectiveRate,
+        baseTotal,
+        finalPrice,
+        specialPrice,
+        capitalCost,
+        estProfit,
+        estMargin,
+    };
 }
 
 function renderPriceBreakdownRows(calc) {
     return `
-      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Final Price</span><strong>${fmtRp(calc.finalPrice)}</strong></div>
-      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Special Price (-10%)</span><strong style="color:var(--accent-text);">${fmtRp(calc.specialPrice)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Hive Base (${fmtRp(calc.cleanBasePrice)} / 160 MC)</span><span style="color:var(--text-muted);text-decoration:line-through;">${fmtRp(calc.baseTotal)}</span></div>
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Final Price (-${calc.cleanDiscount}%)</span><strong>${fmtRp(calc.finalPrice)}</strong></div>
+      <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Special Price (-10% extra)</span><strong style="color:var(--accent-text);">${fmtRp(calc.specialPrice)}</strong></div>
       <div style="display:flex;justify-content:space-between;"><span style="color:var(--text-muted);font-family:var(--font-sans);">Capital Cost (Rp ${esc(fmtRate(calc.effectiveRate))}/tok)</span><span>${fmtRp(calc.capitalCost)}</span></div>
       <div style="display:flex;justify-content:space-between;padding-top:7px;border-top:1px solid var(--border);"><span style="font-family:var(--font-sans);font-weight:700;">Est. Net Profit</span><strong style="color:${calc.estProfit >= 0 ? "var(--success)" : "var(--danger)"};">${fmtRp(calc.estProfit)} (${calc.estMargin}%)</strong></div>
     `;
@@ -216,7 +236,12 @@ function renderWalletsAndValuationSection(state, summary) {
 function renderMatrixAndCalculatorsSection(state, summary) {
     const matrix = summary?.monthlyMatrix || [];
     const tokenRateIdr = summary?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
-    const calc = computePriceBreakdown(state.calcTokenQty, tokenRateIdr);
+    const calc = computePriceBreakdown(
+        state.calcTokenQty,
+        tokenRateIdr,
+        state.calcBaseTokenPrice,
+        state.calcDiscountPercent
+    );
     const priveSplit = computePriveSplit(matrix, state.priveMonth);
     const monthOpts =
         matrix.length > 0
@@ -263,9 +288,19 @@ function renderMatrixAndCalculatorsSection(state, summary) {
 
         <div style="display:flex;flex-direction:column;gap:14px;">
           <div class="surface" style="padding:16px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
               <h3 style="margin:0;font-size:14.5px;font-weight:800;">Price Calculator</h3>
-              <span class="badge badge-accent mono">Rp 7.000 / tok</span>
+              <span id="calc-rate-badge" class="badge badge-accent mono">${fmtRp(calc.unitSellPrice)} / tok (-${calc.cleanDiscount}%)</span>
+            </div>
+            <div class="grid-2" style="gap:8px;margin-bottom:10px;">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;color:var(--text-muted);">
+                <span>Hive Base (Rp / 160 MC)</span>
+                <input id="calc-base-price" type="number" min="1000" step="500" value="${calc.cleanBasePrice}" class="field-input mono" style="font-weight:800;" />
+              </label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;color:var(--text-muted);">
+                <span>Store Discount (%)</span>
+                <input id="calc-discount-pct" type="number" min="0" max="90" step="1" value="${calc.cleanDiscount}" class="field-input mono" style="font-weight:800;" />
+              </label>
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
               <button type="button" data-qty-step="-1" class="btn btn-secondary" style="width:42px;padding:0;" aria-label="Decrease token quantity">-</button>
@@ -304,10 +339,10 @@ export function renderHomeView(ctx) {
     const channels = summary?.channels || { QRIS: 0, DANA: 0, GOPAY: 0, BANK: 0 };
 
     const channelCards = [
-        { name: "BANK", tag: "m-Banking", amount: channels.BANK || 0, color: "var(--text-primary)" },
-        { name: "QRIS", tag: "GoPay Merchant", amount: channels.QRIS || 0, color: "var(--text-primary)" },
-        { name: "DANA", tag: "Wallet", amount: channels.DANA || 0, color: "var(--text-primary)" },
-        { name: "GOPAY", tag: "Wallet", amount: channels.GOPAY || 0, color: "var(--text-primary)" },
+        { name: "BANK", tag: "m-Banking · Active", amount: channels.BANK || 0, color: "var(--text-primary)" },
+        { name: "QRIS", tag: "GoPay Merchant · Active", amount: channels.QRIS || 0, color: "var(--success)" },
+        { name: "DANA", tag: "Archive", amount: channels.DANA || 0, color: "var(--text-muted)" },
+        { name: "GOPAY", tag: "Archive", amount: channels.GOPAY || 0, color: "var(--text-muted)" },
         { name: "Capital Injected", tag: "Equity", amount: summary?.capitalInjected || 0, color: "var(--text-primary)" },
         { name: "Total Prive", tag: "Drawn", amount: summary?.totalWithdrawn || 0, color: "var(--warning)" },
     ];
@@ -451,14 +486,26 @@ export function bindHomeView(rootEl, ctx) {
         }
     });
 
-    const updatePriceCalcDom = (nextQty) => {
+    const updatePriceCalcDom = (nextQty, nextBasePrice, nextDiscount) => {
         const tokenRateIdr =
             getEffectiveFinanceSummary(ctx.state)?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
-        const calc = computePriceBreakdown(nextQty, tokenRateIdr);
+        const calc = computePriceBreakdown(
+            nextQty ?? ctx.state.calcTokenQty,
+            tokenRateIdr,
+            nextBasePrice ?? ctx.state.calcBaseTokenPrice,
+            nextDiscount ?? ctx.state.calcDiscountPercent
+        );
         ctx.state.calcTokenQty = calc.cleanQty;
+        ctx.state.calcBaseTokenPrice = calc.cleanBasePrice;
+        ctx.state.calcDiscountPercent = calc.cleanDiscount;
+
         const inputEl = viewRoot.querySelector("#calc-token-qty");
         if (inputEl && Number(inputEl.value) !== calc.cleanQty) {
             inputEl.value = String(calc.cleanQty);
+        }
+        const badgeEl = viewRoot.querySelector("#calc-rate-badge");
+        if (badgeEl) {
+            badgeEl.textContent = `${fmtRp(calc.unitSellPrice)} / tok (-${calc.cleanDiscount}%)`;
         }
         const resultsEl = viewRoot.querySelector("#price-calc-results");
         if (resultsEl) {
@@ -477,17 +524,24 @@ export function bindHomeView(rootEl, ctx) {
     qtyInput?.addEventListener("input", (e) => {
         const raw = Number(e.target.value);
         if (!Number.isFinite(raw) || raw < 1) return;
-        const tokenRateIdr =
-            getEffectiveFinanceSummary(ctx.state)?.weightedRates?.tokenRateIdr || DEFAULT_RATE_FALLBACK.tokenRateIdr;
-        const calc = computePriceBreakdown(raw, tokenRateIdr);
-        ctx.state.calcTokenQty = calc.cleanQty;
-        const resultsEl = viewRoot.querySelector("#price-calc-results");
-        if (resultsEl) {
-            resultsEl.innerHTML = renderPriceBreakdownRows(calc);
-        }
+        updatePriceCalcDom(raw);
     });
     qtyInput?.addEventListener("blur", () => {
         updatePriceCalcDom(ctx.state.calcTokenQty);
+    });
+
+    const basePriceInput = viewRoot.querySelector("#calc-base-price");
+    basePriceInput?.addEventListener("input", (e) => {
+        const raw = Number(e.target.value);
+        if (!Number.isFinite(raw) || raw < 1000) return;
+        updatePriceCalcDom(ctx.state.calcTokenQty, raw, ctx.state.calcDiscountPercent);
+    });
+
+    const discountInput = viewRoot.querySelector("#calc-discount-pct");
+    discountInput?.addEventListener("input", (e) => {
+        const raw = Number(e.target.value);
+        if (!Number.isFinite(raw) || raw < 0 || raw > 90) return;
+        updatePriceCalcDom(ctx.state.calcTokenQty, ctx.state.calcBaseTokenPrice, raw);
     });
 
     return () => {

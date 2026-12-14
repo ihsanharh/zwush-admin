@@ -1,6 +1,7 @@
 import { describe, it, expect } from "bun:test";
 import {
     EXCEL_HIVE_COSTS,
+    EXCEL_INVENTORY_ARCHIVE,
     ERA1_TURKEY_TOKEN_RATE_IDR,
     ERA2_BUNDLE_TOKEN_RATE_IDR,
     ERA3_BRAZIL_TOKEN_RATE_IDR,
@@ -13,6 +14,7 @@ import {
 } from "../src/app/eraCost.js";
 import { loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
 import { renderFinanceView } from "../src/app/views/finance.js";
+import { computePriceBreakdown } from "../src/app/views/home.js";
 import {
     buildBalanceSyncPayloads,
     buildChannelTransferPayloads,
@@ -143,29 +145,56 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
             { id: "ORD-CANCEL", platform: "web", status: "CANCELLED", tokenCost: 10, totalNominal: 100000, createdAt: "2026-12-13T11:00:00+07:00" },
         ];
 
-        const reconciled = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all");
-        expect(reconciled.eraReconciled).toBe(true);
-        expect(reconciled.weightedRates.brlRateIdr).toBe(CURRENT_BRAZIL_RATES.brlRateIdr);
-        expect(reconciled.weightedRates.tokenRateIdr).toBe(CURRENT_BRAZIL_RATES.tokenRateIdr);
-        expect(reconciled.performance.salesCount).toBe(3);
-        expect(reconciled.performance.grossRevenue).toBe(333000);
-        expect(reconciled.performance.capitalCost).toBe(12500 + 20 * 5950 + Math.round(10 * ERA3_BRAZIL_TOKEN_RATE_IDR));
-        expect(reconciled.assetValuation.tokensIdr).toBe(Math.round(22 * CURRENT_BRAZIL_RATES.tokenRateIdr));
-        expect(reconciled.eraBreakdown.eras.map((e: any) => e.salesCount)).toEqual([1, 1, 1]);
+        // Default active dashboard excludes Era 1 Archive (QRIS-only Era 2 + Era 3)
+        const activeReconciled = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all");
+        expect(activeReconciled.eraReconciled).toBe(true);
+        expect(activeReconciled.weightedRates.brlRateIdr).toBe(CURRENT_BRAZIL_RATES.brlRateIdr);
+        expect(activeReconciled.weightedRates.tokenRateIdr).toBe(CURRENT_BRAZIL_RATES.tokenRateIdr);
+        expect(activeReconciled.performance.salesCount).toBe(2);
+        expect(activeReconciled.performance.grossRevenue).toBe(300000);
+        expect(activeReconciled.performance.capitalCost).toBe(20 * 5950 + Math.round(10 * ERA3_BRAZIL_TOKEN_RATE_IDR));
+        expect(activeReconciled.assetValuation.tokensIdr).toBe(Math.round(22 * CURRENT_BRAZIL_RATES.tokenRateIdr));
+        expect(activeReconciled.eraBreakdown.eras.map((e: any) => e.salesCount)).toEqual([1, 1, 1]);
+        expect(activeReconciled.eraBreakdown.activeTotal.salesCount).toBe(2);
+        expect(activeReconciled.eraBreakdown.archiveTotal.salesCount).toBe(1);
+
+        // Including Era 1 Archive combines all 3 eras
+        const allReconciled = reconcileFinanceSummaryWithOrders(unseededSummary, orders, "all", { includeEra1Archive: true });
+        expect(allReconciled.performance.salesCount).toBe(3);
+        expect(allReconciled.performance.grossRevenue).toBe(333000);
+        expect(allReconciled.performance.capitalCost).toBe(12500 + 20 * 5950 + Math.round(10 * ERA3_BRAZIL_TOKEN_RATE_IDR));
 
         const finHtml = renderFinanceView({
             state: {
                 orders,
                 financeSummary: unseededSummary,
                 financeRange: "all",
+                includeEra1Archive: false,
                 txItems: [],
                 txPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
             },
         });
         expect(finHtml).toContain("3-Era Historical Cost Basis");
-        expect(finHtml).toContain("Era 1 · Turkey");
+        expect(finHtml).toContain("Era 1 · Archive");
         expect(finHtml).toContain("Era 2 · Win Bundle");
         expect(finHtml).toContain("Era 3 · Brazil");
+        expect(finHtml).toContain("Excel Inventory Archive");
+        expect(finHtml).toContain("1.828.359");
+        expect(EXCEL_INVENTORY_ARCHIVE.closingCashIdr).toBe(1828359);
+    });
+
+    it("computes dynamic Hive token pricing (Rp 20.000 base - 35% discount = Rp 13.000/tok)", () => {
+        const calcDefault = computePriceBreakdown(5, ERA3_BRAZIL_TOKEN_RATE_IDR, 20000, 35);
+        expect(calcDefault.unitSellPrice).toBe(13000);
+        expect(calcDefault.baseTotal).toBe(100000);
+        expect(calcDefault.finalPrice).toBe(65000);
+        expect(calcDefault.specialPrice).toBe(58500);
+        expect(calcDefault.capitalCost).toBe(Math.round(5 * ERA3_BRAZIL_TOKEN_RATE_IDR));
+        expect(calcDefault.estProfit).toBe(65000 - Math.round(5 * ERA3_BRAZIL_TOKEN_RATE_IDR));
+
+        const calcCustom = computePriceBreakdown(10, ERA3_BRAZIL_TOKEN_RATE_IDR, 20000, 25);
+        expect(calcCustom.unitSellPrice).toBe(15000);
+        expect(calcCustom.finalPrice).toBe(150000);
     });
 });
 

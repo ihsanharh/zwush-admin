@@ -128,10 +128,12 @@ export const ERA3_START_MS = Date.parse("2026-12-12T00:00:00+07:00");
 export const ERA_DEFS = Object.freeze({
     ERA1: Object.freeze({
         id: "ERA1",
-        shortLabel: "Era 1 · Turkey",
-        label: "Era 1 — Turkey (Bank Rp → TRY → MC → Tok)",
+        shortLabel: "Era 1 · Archive",
+        label: "Era 1 — Turkey Archive (Bank Rp → TRY → MC → Tok)",
         periodLabel: "May 26 – Nov 12, 2026",
         badgeCls: "badge-muted",
+        archived: true,
+        paymentNote: "Mixed (GoPay / DANA / QRIS) · Historical Archive",
         unitTokenCostIdr: ERA1_TURKEY_TOKEN_RATE_IDR,
         costRule: "Bank (Rp) → TRY → MC → Tokens · 93 Excel exact + Rp 1.773/tok",
     }),
@@ -141,6 +143,8 @@ export const ERA_DEFS = Object.freeze({
         label: "Era 2 — Windows Bundle (Bank Card Rp Direct)",
         periodLabel: "Nov 13 – Dec 11, 2026",
         badgeCls: "badge-warning",
+        archived: false,
+        paymentNote: "QRIS Only (GoPay Merchant)",
         unitTokenCostIdr: ERA2_BUNDLE_TOKEN_RATE_IDR,
         costRule: "Bank Card (Rp) direct → 49K + 70K ÷ 20 max tok = Rp 5.950/tok",
     }),
@@ -150,9 +154,33 @@ export const ERA_DEFS = Object.freeze({
         label: "Era 3 — Brazil (Bank Rp → BRL → MC → Tok)",
         periodLabel: "Dec 12, 2026 – Present",
         badgeCls: "badge-success",
+        archived: false,
+        paymentNote: "QRIS Only (GoPay Merchant)",
         unitTokenCostIdr: ERA3_BRAZIL_TOKEN_RATE_IDR,
         costRule: "Bank (Rp) → BRL → MC → Tokens · 130 BRL = Rp 330.893 (Rp 4.411/tok)",
     }),
+});
+
+/**
+ * Verified read-only summary from zwush store.xlsx `Inventory` tab (178 rows, May 26 – Jul 22, 2026).
+ * Preserved strictly as Era 1 historical archive reference.
+ */
+export const EXCEL_INVENTORY_ARCHIVE = Object.freeze({
+    rowsCount: 178,
+    startDate: "2026-05-26",
+    endDate: "2026-07-22",
+    cashInIdr: 4417147,
+    cashOutIdr: 2588788,
+    closingCashIdr: 1828359,
+    priveIdr: 225202,
+    opCostIdr: 105097,
+    capitalInIdr: 25000,
+    cashbackIdr: 1704,
+});
+
+export const DEFAULT_TOKEN_PRICING = Object.freeze({
+    baseTokenPriceIdr: 20000, // 1 Hive Gift Token = 160 Minecoins = Rp 20.000 official value
+    discountPercent: 35, // Default Zwush Store discount (35% => Rp 13.000 / token)
 });
 
 /**
@@ -382,23 +410,32 @@ export function buildEraBreakdown(orders = [], liveBrazilTokenRateIdr = null) {
         marginPercent: roundPct(b.grossProfit, b.grossRevenue),
     }));
 
-    const allTime = eras.reduce(
-        (sum, b) => ({
-            salesCount: sum.salesCount + b.salesCount,
-            tokensSold: sum.tokensSold + b.tokensSold,
-            grossRevenue: sum.grossRevenue + b.grossRevenue,
-            capitalCost: sum.capitalCost + b.capitalCost,
-            grossProfit: sum.grossProfit + b.grossProfit,
-        }),
-        { salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0 }
-    );
+    const sumBuckets = (list) => {
+        const totals = list.reduce(
+            (sum, b) => ({
+                salesCount: sum.salesCount + b.salesCount,
+                tokensSold: sum.tokensSold + b.tokensSold,
+                grossRevenue: sum.grossRevenue + b.grossRevenue,
+                capitalCost: sum.capitalCost + b.capitalCost,
+                grossProfit: sum.grossProfit + b.grossProfit,
+            }),
+            { salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0 }
+        );
+        return {
+            ...totals,
+            marginPercent: roundPct(totals.grossProfit, totals.grossRevenue),
+        };
+    };
+
+    const activeTotal = sumBuckets([eras[1], eras[2]]);
+    const archiveTotal = sumBuckets([eras[0]]);
+    const allTime = sumBuckets(eras);
 
     return {
         eras,
-        allTime: {
-            ...allTime,
-            marginPercent: roundPct(allTime.grossProfit, allTime.grossRevenue),
-        },
+        activeTotal,
+        archiveTotal,
+        allTime,
     };
 }
 
@@ -433,24 +470,35 @@ function filterOrdersByRange(successOrders, range, nowMs) {
     return successOrders;
 }
 
-function buildRangeLabel(range, nowMs) {
+function buildRangeLabel(range, nowMs, includeEra1Archive = false) {
     const p = toWibParts(nowMs);
+    const scope = includeEra1Archive ? "All Eras (incl. Era 1 Archive)" : "Active Eras (Nov 13+ · QRIS Only)";
     if (range === "day") return `Today (${p.ymd})`;
     if (range === "week") return "Last 7 Days";
     if (range === "month") return `Month (${p.ym})`;
-    if (range === "year") return `Year (${p.year})`;
-    return "All Time (3-Era Cost Basis)";
+    if (range === "year") return `Year (${p.year}) · ${scope}`;
+    return scope;
 }
 
 /**
- * Reconciles /api/admin/finance/summary with the 3-era historical cost basis across all fulfilled orders.
+ * Reconciles /api/admin/finance/summary with the 3-era historical cost basis across fulfilled orders.
  *
- * When `orders` has zero fulfilled (SUCCESS) orders, returns `summary` untouched so unit tests
- * and empty-order loading states keep exact server figures.
+ * By default (`includeEra1Archive: false`), dashboard performance & matrices reflect active QRIS-only
+ * operations (Era 2 + Era 3, Nov 13+) while keeping Era 1 available as historical archive.
+ * When `orders` has zero fulfilled (SUCCESS) orders, returns `summary` untouched.
  */
-export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = "all", nowMs = Date.now()) {
-    const successOrders = (Array.isArray(orders) ? orders : []).filter((o) => o?.status === "SUCCESS");
-    if (successOrders.length === 0) {
+export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = "all", optionsOrNowMs = {}) {
+    const opts =
+        typeof optionsOrNowMs === "number"
+            ? { nowMs: optionsOrNowMs, includeEra1Archive: false }
+            : {
+                  nowMs: optionsOrNowMs?.nowMs ?? Date.now(),
+                  includeEra1Archive: Boolean(optionsOrNowMs?.includeEra1Archive),
+              };
+    const { nowMs, includeEra1Archive } = opts;
+
+    const allSuccessOrders = (Array.isArray(orders) ? orders : []).filter((o) => o?.status === "SUCCESS");
+    if (allSuccessOrders.length === 0) {
         return summary;
     }
 
@@ -458,8 +506,11 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
     const liveRates = resolveEffectiveRates(base.weightedRates);
     const liveBrazilRate = isStaleTurkeyFallbackRate(base.weightedRates) ? null : liveRates.tokenRateIdr;
 
-    const eraBreakdown = buildEraBreakdown(successOrders, liveBrazilRate);
-    const rangeOrders = filterOrdersByRange(successOrders, range, nowMs);
+    const eraBreakdown = buildEraBreakdown(allSuccessOrders, liveBrazilRate);
+    const scopedSuccessOrders = includeEra1Archive
+        ? allSuccessOrders
+        : allSuccessOrders.filter((o) => classifyOrderEra(o).id !== "ERA1");
+    const rangeOrders = filterOrdersByRange(scopedSuccessOrders, range, nowMs);
 
     // Aggregate HIVE orders in the active range
     let hiveRevenue = 0;
@@ -503,7 +554,7 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
 
     const opCost = Number(base.performance?.opCost ?? base.opExpenses?.totalIdr) || 0;
 
-    // Range performance (COIN only added when range === "all" or if server performance includes COIN)
+    // Range performance (COIN only added when range === "all")
     const includeCoinInRange = range === "all";
     const totalRevenue = hiveRevenue + (includeCoinInRange ? coinRev : 0);
     const totalCogs = hiveCogs + (includeCoinInRange ? coinCost : 0);
@@ -512,7 +563,7 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
     const netProfit = grossProfit - opCost;
     const aov = totalSales > 0 ? Math.round(totalRevenue / totalSales) : 0;
 
-    // Monthly matrix across all fulfilled HIVE orders (preserving per-month OP cost from server if any)
+    // Monthly matrix across scoped fulfilled HIVE orders (preserving per-month OP cost from server if any)
     const serverMonthlyOp = new Map();
     for (const row of Array.isArray(base.monthlyMatrix) ? base.monthlyMatrix : []) {
         if (row?.month) {
@@ -521,7 +572,7 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
     }
 
     const monthlyMap = new Map();
-    for (const o of successOrders) {
+    for (const o of scopedSuccessOrders) {
         const ts = parseTimestampMs(o.createdAt);
         if (!Number.isFinite(ts)) continue;
         const ym = toWibParts(ts).ym;
@@ -556,31 +607,32 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
 
     const chartBuckets = Array.from(rangeBuckets.values()).sort((a, b) => a.label.localeCompare(b.label));
 
-    // All-time HIVE vs COIN categories
-    const allHiveRev = eraBreakdown.allTime.grossRevenue;
-    const allHiveCost = eraBreakdown.allTime.capitalCost;
-    const allHiveProfit = eraBreakdown.allTime.grossProfit;
-    const allCombinedRev = allHiveRev + coinRev;
-    const allCombinedCost = allHiveCost + coinCost;
-    const allCombinedSales = eraBreakdown.allTime.salesCount + coinSales;
-    const allCombinedGross = allCombinedRev - allCombinedCost;
+    // Scoped HIVE vs COIN categories (active Eras 2-3 by default, or All Eras when archive included)
+    const scopedTotals = includeEra1Archive ? eraBreakdown.allTime : eraBreakdown.activeTotal;
+    const scopedHiveRev = scopedTotals.grossRevenue;
+    const scopedHiveCost = scopedTotals.capitalCost;
+    const scopedHiveProfit = scopedTotals.grossProfit;
+    const combinedRev = scopedHiveRev + coinRev;
+    const combinedCost = scopedHiveCost + coinCost;
+    const combinedSales = scopedTotals.salesCount + coinSales;
+    const combinedGross = combinedRev - combinedCost;
     const allTimeOpCost = Number(base.opExpenses?.totalIdr ?? opCost) || 0;
-    const allCombinedNet = allCombinedGross - allTimeOpCost;
+    const combinedNet = combinedGross - allTimeOpCost;
 
     const categories = [
         {
             code: "HIVE",
             label: "Hive Gifting",
-            salesCount: eraBreakdown.allTime.salesCount,
-            grossRevenue: allHiveRev,
-            capitalCost: allHiveCost,
-            grossProfit: allHiveProfit,
-            marginPercent: roundPct(allHiveProfit, allHiveRev),
-            revenueSharePercent: roundPct(allHiveRev, allCombinedRev),
+            salesCount: scopedTotals.salesCount,
+            grossRevenue: scopedHiveRev,
+            capitalCost: scopedHiveCost,
+            grossProfit: scopedHiveProfit,
+            marginPercent: roundPct(scopedHiveProfit, scopedHiveRev),
+            revenueSharePercent: roundPct(scopedHiveRev, combinedRev),
         },
         {
             ...coinCat,
-            revenueSharePercent: roundPct(coinRev, allCombinedRev),
+            revenueSharePercent: roundPct(coinRev, combinedRev),
         },
     ];
 
@@ -624,7 +676,7 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
         netWorth,
         performance: {
             range,
-            label: buildRangeLabel(range, nowMs),
+            label: buildRangeLabel(range, nowMs, includeEra1Archive),
             grossRevenue: totalRevenue,
             capitalCost: totalCogs,
             opCost,
@@ -639,12 +691,13 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
         categories,
         ratios: {
             ...(base.ratios || { roi: 0, capitalMultiplier: 0, cashLiquidityRatio: 0 }),
-            aov: allCombinedSales > 0 ? Math.round(allCombinedRev / allCombinedSales) : 0,
-            grossMargin: roundPct(allCombinedGross, allCombinedRev),
-            netMargin: roundPct(allCombinedNet, allCombinedRev),
+            aov: combinedSales > 0 ? Math.round(combinedRev / combinedSales) : 0,
+            grossMargin: roundPct(combinedGross, combinedRev),
+            netMargin: roundPct(combinedNet, combinedRev),
             cashLiquidityRatio: netWorth > 0 ? roundPct(bankBalance, netWorth) : base.ratios?.cashLiquidityRatio || 0,
         },
         eraBreakdown,
+        includeEra1Archive,
         eraReconciled: true,
     };
 }

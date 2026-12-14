@@ -14,6 +14,7 @@ import {
 import {
     computeOrderCost,
     ERA_DEFS,
+    EXCEL_INVENTORY_ARCHIVE,
     isStaleTurkeyFallbackRate,
     reconcileFinanceSummaryWithOrders,
 } from "../eraCost.js";
@@ -21,12 +22,14 @@ import { openQuickLogModal } from "./ledger.js";
 
 /**
  * Returns the active finance summary reconciled with the 3-era cost basis when fulfilled orders are loaded.
+ * Defaults to Active Operations (Era 2 + Era 3, Nov 13+, QRIS only) unless `state.includeEra1Archive` is true.
  */
 export function getEffectiveFinanceSummary(state) {
     return reconcileFinanceSummaryWithOrders(
         state?.financeSummary || null,
         state?.orders || [],
-        state?.financeRange || "all"
+        state?.financeRange || "all",
+        { includeEra1Archive: Boolean(state?.includeEra1Archive) }
     );
 }
 
@@ -204,6 +207,7 @@ export async function loadFinanceTransactions(ctx, options = {}) {
 export function renderSalesPerformanceCard(ctx) {
     const { state } = ctx;
     const range = state.financeRange || "all";
+    const includeArchive = Boolean(state.includeEra1Archive);
     const summary = getEffectiveFinanceSummary(state);
     const perf = summary?.performance || emptyPerformance(range);
     const buckets = summary?.chartBuckets || [];
@@ -212,8 +216,13 @@ export function renderSalesPerformanceCard(ctx) {
       <div class="surface" style="padding:18px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
-            <h3 style="margin:0;font-size:15.5px;font-weight:900;">Sales Performance</h3>
-            <div style="font-size:12px;color:var(--text-muted);">${esc(perf.label)} &middot; Revenue vs Net Profit</div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;font-size:15.5px;font-weight:900;">Sales Performance</h3>
+              <button type="button" data-toggle-era1-archive class="btn btn-sm btn-pill ${includeArchive ? "btn-secondary" : "btn-ghost"}" style="min-height:26px;padding:2px 10px;font-size:11.5px;border:1px solid var(--border-strong);">
+                ${includeArchive ? "Showing: All Eras (incl. Era 1 Archive)" : "Active Era 2–3 (QRIS Only) · + Era 1 Archive"}
+              </button>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${esc(perf.label)} &middot; Revenue vs Net Profit</div>
           </div>
           <div class="recessed no-scrollbar" style="display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:9999px;overflow-x:auto;max-width:100%;">
             ${RANGE_OPTIONS.map((opt) => {
@@ -259,6 +268,12 @@ export function renderSalesPerformanceCard(ctx) {
  * Binds shared range switcher and interactive bar chart readout inside viewRoot.
  */
 export function bindSalesPerformanceCard(viewRoot, ctx, onRangeReload) {
+    viewRoot.querySelector("[data-toggle-era1-archive]")?.addEventListener("click", () => {
+        ctx.state.includeEra1Archive = !ctx.state.includeEra1Archive;
+        ctx.state.activeChartIdx = null;
+        ctx.render();
+    });
+
     viewRoot.querySelectorAll("[data-set-range]").forEach((btn) => {
         btn.addEventListener("click", async () => {
             const nextRange = btn.getAttribute("data-set-range");
@@ -309,6 +324,7 @@ function renderEraBreakdownSection(summary) {
         { ...ERA_DEFS.ERA2, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
         { ...ERA_DEFS.ERA3, salesCount: 0, tokensSold: 0, grossRevenue: 0, capitalCost: 0, grossProfit: 0, marginPercent: 0 },
     ];
+    const activeTotal = summary?.eraBreakdown?.activeTotal;
     const hasEraData = Boolean(summary?.eraBreakdown?.allTime?.salesCount > 0);
 
     return `
@@ -316,11 +332,11 @@ function renderEraBreakdownSection(summary) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
           <div>
             <h3 style="margin:0;font-size:14.5px;font-weight:800;">3-Era Historical Cost Basis &amp; Margin Breakdown</h3>
-            <div style="font-size:12px;color:var(--text-muted);">Transparent COGS by procurement era across all fulfilled HIVE orders</div>
+            <div style="font-size:12px;color:var(--text-muted);">Era 2–3 (QRIS only) power active dashboard metrics &middot; Era 1 is preserved as historical archive</div>
           </div>
           ${
-              hasEraData
-                  ? `<span class="badge badge-success mono">${fmtNum(summary.eraBreakdown.allTime.salesCount)} orders &middot; ${fmtNum(summary.eraBreakdown.allTime.tokensSold)} tok &middot; ${summary.eraBreakdown.allTime.marginPercent}% margin</span>`
+              hasEraData && activeTotal
+                  ? `<span class="badge badge-success mono">Active (Era 2–3): ${fmtNum(activeTotal.salesCount)} orders &middot; ${fmtNum(activeTotal.tokensSold)} tok &middot; ${activeTotal.marginPercent}% margin</span>`
                   : `<span class="badge badge-muted">Synced when HIVE orders load</span>`
           }
         </div>
@@ -328,11 +344,12 @@ function renderEraBreakdownSection(summary) {
           ${eras
               .map(
                   (e) => `
-                    <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:6px;">
+                    <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:6px;${e.archived ? "opacity:0.86;" : ""}">
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">
                         <span class="badge ${e.badgeCls}">${esc(e.shortLabel)}</span>
-                        <span class="mono" style="font-size:11.5px;color:var(--text-muted);">${esc(e.periodLabel)}</span>
+                        <span class="badge ${e.archived ? "badge-muted" : "badge-accent"}" style="font-size:10.5px;">${e.archived ? "ARCHIVE" : "ACTIVE · QRIS"}</span>
                       </div>
+                      <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${esc(e.periodLabel)}</div>
                       <div style="font-size:12px;color:var(--text-secondary);line-height:1.35;">${esc(e.costRule)}</div>
                       <div style="display:flex;justify-content:space-between;font-size:12px;padding-top:6px;border-top:1px solid var(--border);">
                         <span style="color:var(--text-muted);">Sales / Tokens</span>
@@ -354,6 +371,17 @@ function renderEraBreakdownSection(summary) {
                   `
               )
               .join("")}
+        </div>
+        <div class="recessed" style="padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-muted);">
+          <span>
+            <strong style="color:var(--text-primary);">Excel Inventory Archive</strong> (${EXCEL_INVENTORY_ARCHIVE.rowsCount} rows &middot; ${EXCEL_INVENTORY_ARCHIVE.startDate} to ${EXCEL_INVENTORY_ARCHIVE.endDate}):
+          </span>
+          <span class="mono">
+            Closing Cash <strong>${fmtRp(EXCEL_INVENTORY_ARCHIVE.closingCashIdr)}</strong> &middot;
+            Prive ${fmtRp(EXCEL_INVENTORY_ARCHIVE.priveIdr)} &middot;
+            OP ${fmtRp(EXCEL_INVENTORY_ARCHIVE.opCostIdr)} &middot;
+            Cashback ${fmtRp(EXCEL_INVENTORY_ARCHIVE.cashbackIdr)}
+          </span>
         </div>
       </div>
     `;
