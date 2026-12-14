@@ -1,0 +1,667 @@
+import { apiGet, apiPost } from "../api.js";
+import {
+    esc,
+    fmtDateTime,
+    fmtRp,
+    ICONS,
+    openConfirmModal,
+    openModal,
+    closeModal,
+    renderCustomSelect,
+    renderCustomSwitch,
+    renderPillGroup,
+    showToast,
+    statusBadge,
+    wireCustomSelects,
+} from "../components.js";
+
+const GAMERTAG_REGEX = /^[A-Za-z0-9][A-Za-z0-9 _-]{2,15}$/;
+
+export function hasRefundRequest(order) {
+    if (!order) return false;
+    return (
+        order.status === "REFUND_REQUESTED" ||
+        (Boolean(order.refundRequestedAt) && order.status !== "REFUNDED" && order.status !== "SUCCESS")
+    );
+}
+
+export function isOrderNeedsAction(order) {
+    if (!order) return false;
+    return (
+        ["FAILED", "INSUFFICIENT_TOKENS", "PENDING_PAYMENT", "REFUND_REQUESTED"].includes(order.status) ||
+        hasRefundRequest(order)
+    );
+}
+
+export function countOrdersNeedingAction(orders = []) {
+    return orders.filter(isOrderNeedsAction).length;
+}
+
+const SORT_PRIORITY = {
+    FAILED: 1,
+    INSUFFICIENT_TOKENS: 1,
+    REFUND_REQUESTED: 2,
+    PENDING_PAYMENT: 3,
+    QUEUED: 4,
+    PROCESSING: 4,
+    GIFTING: 4,
+    SUCCESS: 5,
+    EXCHANGED: 6,
+    CANCELLED: 7,
+    EXPIRED: 7,
+    REFUNDED: 8,
+};
+
+function orderStatusBadges(order) {
+    const badges = [statusBadge(order.status)];
+    if (hasRefundRequest(order) && order.status !== "REFUND_REQUESTED") {
+        badges.push(`<span class="badge badge-danger">REFUND REQ</span>`);
+    }
+    return badges.join("");
+}
+
+function getFilteredAndSortedOrders(state) {
+    const filter = state.orderFilter || "ALL";
+    const query = (state.orderSearch || "").trim().toLowerCase();
+    const sort = state.orderSort || "NEEDS_FIRST";
+
+    const filtered = state.orders.filter((o) => {
+        if (filter === "NEEDS_ACTION") {
+            if (!isOrderNeedsAction(o)) return false;
+        } else if (filter === "PROCESSING") {
+            if (!["QUEUED", "PROCESSING", "GIFTING"].includes(o.status)) return false;
+        } else if (filter === "FAILED") {
+            if (!["FAILED", "INSUFFICIENT_TOKENS"].includes(o.status)) return false;
+        } else if (filter === "REFUND_REQUESTED") {
+            if (!hasRefundRequest(o)) return false;
+        } else if (filter !== "ALL" && o.status !== filter) {
+            return false;
+        }
+
+        if (query) {
+            const haystack = [o.id, o.gamertag, o.itemName, o.platformUserId, o.voucherCode]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase();
+            if (!haystack.includes(query)) return false;
+        }
+        return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+        const ta = new Date(a.createdAt || 0).getTime() || 0;
+        const tb = new Date(b.createdAt || 0).getTime() || 0;
+        if (sort === "HIGHEST") {
+            return (Number(b.totalNominal) || 0) - (Number(a.totalNominal) || 0) || tb - ta;
+        }
+        if (sort === "NEEDS_FIRST") {
+            const pa = hasRefundRequest(a) && a.status !== "REFUND_REQUESTED" ? 2 : SORT_PRIORITY[a.status] || 9;
+            const pb = hasRefundRequest(b) && b.status !== "REFUND_REQUESTED" ? 2 : SORT_PRIORITY[b.status] || 9;
+            return pa - pb || tb - ta;
+        }
+        return tb - ta;
+    });
+}
+
+function renderOrderActionButtons(order) {
+    const out = [];
+    const st = order.status;
+
+    if (st === "PENDING_PAYMENT") {
+        out.push(`<button type="button" data-order-act="paid" data-order-id="${esc(order.id)}" class="btn btn-sm btn-success">Mark Paid</button>`);
+        out.push(`<button type="button" data-order-act="cancel" data-order-id="${esc(order.id)}" class="btn btn-sm btn-secondary">Cancel</button>`);
+    }
+
+    if (["FAILED", "INSUFFICIENT_TOKENS", "QUEUED", "PROCESSING", "GIFTING"].includes(st)) {
+        out.push(`<button type="button" data-order-act="retry" data-order-id="${esc(order.id)}" class="btn btn-sm btn-primary">Retry Gift</button>`);
+        out.push(`<button type="button" data-order-act="fixtag" data-order-id="${esc(order.id)}" class="btn btn-sm btn-secondary">Edit Gamertag</button>`);
+        out.push(`<button type="button" data-order-act="complete" data-order-id="${esc(order.id)}" class="btn btn-sm btn-secondary">Complete Manually</button>`);
+    }
+
+    if (
+        (hasRefundRequest(order) || ["FAILED", "INSUFFICIENT_TOKENS", "CANCELLED"].includes(st)) &&
+        !["REFUNDED", "SUCCESS", "PENDING_PAYMENT", "EXPIRED"].includes(st)
+    ) {
+        out.push(`<button type="button" data-order-act="refund" data-order-id="${esc(order.id)}" class="btn btn-sm btn-danger">Mark Refunded</button>`);
+    }
+
+    if (["FAILED", "INSUFFICIENT_TOKENS", "QUEUED", "PROCESSING", "GIFTING"].includes(st)) {
+        out.push(`<button type="button" data-order-act="cancel" data-order-id="${esc(order.id)}" class="btn btn-sm btn-ghost">Cancel Order</button>`);
+    }
+
+    if (st === "SUCCESS") {
+        out.push(`<span style="font-size:12px;color:var(--success);font-weight:700;">Fulfilled cleanly</span>`);
+    }
+
+    return out.join("");
+}
+
+function renderOrderDetailCard(order, state) {
+    if (!order) {
+        return `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Select an order to inspect details and run actions.</div>`;
+    }
+
+    const silent = Boolean(state.orderActionSilent);
+
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+        <div style="min-width:0;">
+          <div class="mono" style="font-size:12px;font-weight:800;color:var(--accent-text);">${esc(order.id)}</div>
+          <h3 style="margin:2px 0 0;font-size:17px;font-weight:900;">${esc(order.itemName)}</h3>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+          ${orderStatusBadges(order)}
+        </div>
+      </div>
+
+      <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <span style="color:var(--text-muted);">Gamertag</span>
+          <strong class="mono">${esc(order.gamertag)}</strong>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <span style="color:var(--text-muted);">Buyer (${esc(order.platform)})</span>
+          <span class="mono truncate" style="max-width:210px;">${esc(order.platformUserId || "-")}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <span style="color:var(--text-muted);">Nominal (Code ${esc(order.uniqueCode)})</span>
+          <strong class="mono">${fmtRp(order.totalNominal)}</strong>
+        </div>
+        ${
+            order.voucherCode
+                ? `<div style="display:flex;justify-content:space-between;gap:8px;">
+                     <span style="color:var(--text-muted);">Voucher</span>
+                     <span class="mono" style="color:var(--accent-text);">${esc(order.voucherCode)} (-${fmtRp(order.voucherDiscountNominal)})</span>
+                   </div>`
+                : ""
+        }
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <span style="color:var(--text-muted);">Token Cost</span>
+          <span class="mono">${Number(order.tokenCost || 0)} tok</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;gap:8px;">
+          <span style="color:var(--text-muted);">Created</span>
+          <span class="mono">${esc(fmtDateTime(order.createdAt))}</span>
+        </div>
+      </div>
+
+      ${
+          order.failureReason
+              ? `<div style="padding:10px 12px;border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:12.5px;font-weight:600;">Failure: ${esc(order.failureReason)}</div>`
+              : ""
+      }
+      ${
+          order.refundRequestedReason
+              ? `<div style="padding:10px 12px;border-radius:10px;background:var(--warning-soft);color:var(--warning);font-size:12.5px;font-weight:600;">Refund Requested (${esc(fmtDateTime(order.refundRequestedAt))}): ${esc(order.refundRequestedReason)}</div>`
+              : ""
+      }
+      ${
+          order.refundNote || order.cancelReason
+              ? `<div class="recessed" style="padding:10px 12px;font-size:12.5px;color:var(--text-secondary);">
+                   ${order.refundNote ? `Refund Note: ${esc(order.refundNote)}` : `Cancel Reason: ${esc(order.cancelReason)}`}
+                 </div>`
+              : ""
+      }
+
+      <div class="recessed" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div>
+          <div style="font-size:12.5px;font-weight:700;">Silent Notification</div>
+          <div style="font-size:11.5px;color:var(--text-muted);">Suppress WhatsApp reply on retry/complete</div>
+        </div>
+        ${renderCustomSwitch({ id: "switch-order-silent", checked: silent, label: "Silent Mode", action: "toggle-order-silent" })}
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:8px;padding-top:10px;border-top:1px solid var(--border);">
+        ${renderOrderActionButtons(order)}
+      </div>
+    `;
+}
+
+function renderOrdersSplitContent(state) {
+    const filtered = getFilteredAndSortedOrders(state);
+    const selected = filtered.find((o) => o.id === state.selectedOrderId) || filtered[0] || null;
+    if (selected && state.selectedOrderId !== selected.id) {
+        state.selectedOrderId = selected.id;
+    }
+
+    if (filtered.length === 0) {
+        return `
+          <div class="surface" style="padding:28px;text-align:center;color:var(--text-muted);">
+            <div style="font-size:14px;font-weight:700;color:var(--text-primary);">No matching orders</div>
+            <div style="font-size:12.5px;margin-top:4px;">Try clearing your search or selecting another status filter.</div>
+          </div>
+        `;
+    }
+
+    return `
+      <div class="grid-split">
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          ${filtered
+              .map((o) => {
+                  const isSel = selected && selected.id === o.id;
+                  return `
+                    <div
+                      class="surface"
+                      style="padding:14px;cursor:pointer;${isSel ? "border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);" : ""}"
+                      data-select-order="${esc(o.id)}"
+                    >
+                      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                        <div style="min-width:0;">
+                          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                            <strong class="mono">${esc(o.id)}</strong>
+                            ${orderStatusBadges(o)}
+                            <span class="badge badge-muted">${esc(o.platform)}</span>
+                          </div>
+                          <div style="font-size:14.5px;font-weight:800;margin-top:6px;">
+                            ${esc(o.itemName)} &rarr; <span style="color:var(--accent-text);">${esc(o.gamertag)}</span>
+                          </div>
+                          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+                            ${esc(fmtDateTime(o.createdAt))} &middot; ${esc(o.platformUserId || "-")}
+                          </div>
+                        </div>
+                        <div style="text-align:right;flex-shrink:0;">
+                          <div class="mono" style="font-size:14px;font-weight:800;">${fmtRp(o.totalNominal)}</div>
+                          <div class="mono" style="font-size:12px;color:var(--text-muted);">${Number(o.tokenCost || 0)} tok</div>
+                        </div>
+                      </div>
+                      ${
+                          o.failureReason
+                              ? `<div style="margin-top:8px;font-size:12px;color:var(--danger);font-weight:600;" class="truncate">${esc(o.failureReason)}</div>`
+                              : ""
+                      }
+                      <div class="mobile-only" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">
+                        <button type="button" data-inspect-order="${esc(o.id)}" class="btn btn-sm btn-primary btn-pill">Inspect &amp; Act</button>
+                      </div>
+                    </div>
+                  `;
+              })
+              .join("")}
+        </div>
+
+        <div id="orders-desktop-inspector" class="surface desktop-only" style="padding:18px;flex-direction:column;gap:14px;position:sticky;top:82px;">
+          ${renderOrderDetailCard(selected, state)}
+        </div>
+      </div>
+    `;
+}
+
+/**
+ * Loads up to 50 recent orders from zwush-core into shared dashboard state.
+ */
+export async function loadOrdersData(ctx) {
+    const res = await apiGet("/api/orders?limit=50");
+    ctx.state.orders = Array.isArray(res.orders) ? res.orders : [];
+    return ctx.state.orders;
+}
+
+/**
+ * Renders the Orders Master-Detail view (desktop split pane + mobile bottom-sheet inspector).
+ */
+export function renderOrdersView(ctx) {
+    const { state } = ctx;
+    const actionCount = countOrdersNeedingAction(state.orders);
+    const filterOpts = [
+        { value: "ALL", label: `All (${state.orders.length})` },
+        { value: "NEEDS_ACTION", label: `Needs Action (${actionCount})` },
+        { value: "PENDING_PAYMENT", label: "Pending" },
+        { value: "PROCESSING", label: "Processing" },
+        { value: "FAILED", label: "Failed" },
+        { value: "REFUND_REQUESTED", label: "Refund Req" },
+        { value: "SUCCESS", label: "Success" },
+    ];
+    const sortOpts = [
+        { value: "NEEDS_FIRST", label: "Sort: Needs Action First" },
+        { value: "NEWEST", label: "Sort: Newest First" },
+        { value: "HIGHEST", label: "Sort: Highest Nominal" },
+    ];
+
+    return `
+      <div id="orders-view-root" style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h2 style="margin:0;font-size:18px;font-weight:900;">Orders Queue</h2>
+            <div style="font-size:12.5px;color:var(--text-muted);">Live order status, gamertag fixes, retries &amp; refunds</div>
+          </div>
+          <button type="button" id="btn-refresh-orders" class="btn btn-sm btn-secondary btn-pill">
+            ${ICONS.refresh}<span>${state.ordersLoading ? "Syncing..." : "Refresh"}</span>
+          </button>
+        </div>
+
+        <div style="overflow-x:auto;" class="no-scrollbar">
+          ${renderPillGroup({
+              options: filterOpts,
+              value: state.orderFilter || "ALL",
+              action: "order-filter",
+          })}
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+          <input
+            id="order-search-input"
+            type="search"
+            value="${esc(state.orderSearch || "")}"
+            placeholder="Search Order ID, gamertag, item, buyer..."
+            class="field-input"
+            style="flex:1;min-width:210px;max-width:380px;"
+          />
+          <div style="width:230px;">
+            ${renderCustomSelect({
+                id: "order-sort",
+                options: sortOpts,
+                value: state.orderSort || "NEEDS_FIRST",
+                action: "set-order-sort",
+            })}
+          </div>
+        </div>
+
+        <div id="orders-results">
+          ${renderOrdersSplitContent(state)}
+        </div>
+      </div>
+    `;
+}
+
+function openEditGamertagModal(order, ctx) {
+    let silent = Boolean(ctx.state.orderActionSilent);
+
+    const html = `
+      <form id="edit-gamertag-form" style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div class="mono" style="font-size:12px;font-weight:800;color:var(--accent-text);">${esc(order.id)}</div>
+            <h3 style="margin:2px 0 0;font-size:16px;font-weight:900;">Edit Gamertag &amp; Re-Enqueue</h3>
+          </div>
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
+        </div>
+
+        <div class="recessed" style="padding:10px 12px;font-size:12.5px;color:var(--text-secondary);">
+          Item: <strong>${esc(order.itemName)}</strong> &middot; Current: <strong class="mono">${esc(order.gamertag)}</strong>
+        </div>
+
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;font-weight:700;">
+          <span>New Minecraft Bedrock Gamertag (3–16 chars)</span>
+          <input
+            id="edit-gamertag-input"
+            type="text"
+            class="field-input mono"
+            value="${esc(order.gamertag)}"
+            minlength="3"
+            maxlength="16"
+            required
+            autocomplete="off"
+          />
+        </label>
+
+        <div class="recessed" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div style="font-size:12.5px;font-weight:700;">Silent Mode</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Skip WhatsApp notification on re-enqueue</div>
+          </div>
+          ${renderCustomSwitch({ id: "switch-fixtag-silent", checked: silent, label: "Silent Mode" })}
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+          <button type="submit" id="btn-save-gamertag" class="btn btn-primary">Save &amp; Retry Gift</button>
+        </div>
+      </form>
+    `;
+
+    openModal(html, (panel) => {
+        const input = panel.querySelector("#edit-gamertag-input");
+        input?.focus();
+        input?.select();
+
+        const sw = panel.querySelector("#switch-fixtag-silent");
+        sw?.addEventListener("click", () => {
+            silent = !silent;
+            sw.setAttribute("aria-checked", silent ? "true" : "false");
+        });
+
+        const form = panel.querySelector("#edit-gamertag-form");
+        const submitBtn = panel.querySelector("#btn-save-gamertag");
+        form?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const nextTag = (input?.value || "").trim();
+            if (!GAMERTAG_REGEX.test(nextTag)) {
+                showToast("Gamertag must be 3-16 chars starting with letter/digit (letters, digits, space, -, _).", "error");
+                return;
+            }
+            submitBtn.disabled = true;
+            try {
+                await apiPost(`/api/orders/${encodeURIComponent(order.id)}/update-gamertag`, {
+                    gamertag: nextTag,
+                    silent,
+                });
+                closeModal();
+                showToast(`Updated gamertag for ${order.id} to ${nextTag}`, "success");
+                await loadOrdersData(ctx);
+                ctx.render();
+            } catch (err) {
+                showToast(err?.message || "Failed updating gamertag", "error");
+                submitBtn.disabled = false;
+            }
+        });
+    });
+}
+
+function openMobileOrderModal(order, ctx) {
+    const html = `
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times; Close</button>
+        </div>
+        ${renderOrderDetailCard(order, ctx.state)}
+      </div>
+    `;
+
+    openModal(html, (panel) => {
+        panel.querySelector("[data-zw-switch='toggle-order-silent']")?.addEventListener("click", (e) => {
+            ctx.state.orderActionSilent = !ctx.state.orderActionSilent;
+            e.currentTarget.setAttribute("aria-checked", ctx.state.orderActionSilent ? "true" : "false");
+        });
+
+        panel.querySelectorAll("[data-order-act]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const act = btn.getAttribute("data-order-act");
+                const id = btn.getAttribute("data-order-id");
+                closeModal();
+                void executeOrderAction(id, act, ctx);
+            });
+        });
+    });
+}
+
+async function executeOrderAction(orderId, action, ctx) {
+    const order = ctx.state.orders.find((o) => o.id === orderId);
+    if (!order) return;
+    const silent = Boolean(ctx.state.orderActionSilent);
+
+    if (action === "fixtag") {
+        openEditGamertagModal(order, ctx);
+        return;
+    }
+
+    if (action === "retry") {
+        try {
+            await apiPost(`/api/orders/${encodeURIComponent(order.id)}/retry`, { silent });
+            showToast(`Order ${order.id} re-enqueued for gifting`, "success");
+            await loadOrdersData(ctx);
+            ctx.render();
+        } catch (err) {
+            showToast(err?.message || "Retry failed", "error");
+        }
+        return;
+    }
+
+    if (action === "paid") {
+        openConfirmModal({
+            title: `Mark ${order.id} Paid?`,
+            message: `This records manual payment for ${order.itemName} (${fmtRp(order.totalNominal)}) and queues gifting to ${order.gamertag}.`,
+            confirmLabel: "Mark Paid & Queue",
+            confirmTone: "btn-success",
+            showSilentToggle: true,
+            defaultSilent: silent,
+            onConfirm: async ({ silent: modalSilent }) => {
+                await apiPost(`/api/orders/${encodeURIComponent(order.id)}/paid`, { silent: modalSilent });
+                showToast(`Order ${order.id} marked paid`, "success");
+                await loadOrdersData(ctx);
+                ctx.render();
+            },
+        });
+        return;
+    }
+
+    if (action === "complete") {
+        openConfirmModal({
+            title: `Complete ${order.id} Manually?`,
+            message: `Marks ${order.id} as SUCCESS without waiting for automated bot delivery.`,
+            confirmLabel: "Mark SUCCESS",
+            confirmTone: "btn-primary",
+            showSilentToggle: true,
+            defaultSilent: silent,
+            onConfirm: async ({ silent: modalSilent }) => {
+                await apiPost(`/api/orders/${encodeURIComponent(order.id)}/manual-complete`, { silent: modalSilent });
+                showToast(`Order ${order.id} marked SUCCESS`, "success");
+                await loadOrdersData(ctx);
+                ctx.render();
+            },
+        });
+        return;
+    }
+
+    if (action === "refund") {
+        openConfirmModal({
+            title: `Mark ${order.id} Refunded?`,
+            message: `Marks ${order.id} (${fmtRp(order.totalNominal)}) as REFUNDED after you have returned the buyer's funds.`,
+            confirmLabel: "Confirm Refunded",
+            confirmTone: "btn-danger",
+            noteLabel: "Refund Note (optional)",
+            notePlaceholder: "e.g. Refunded via QRIS/Bank transfer",
+            showSilentToggle: true,
+            defaultSilent: silent,
+            onConfirm: async ({ note, silent: modalSilent }) => {
+                await apiPost(`/api/orders/${encodeURIComponent(order.id)}/refund`, {
+                    note: note || undefined,
+                    silent: modalSilent,
+                });
+                showToast(`Order ${order.id} marked REFUNDED`, "info");
+                await loadOrdersData(ctx);
+                ctx.render();
+            },
+        });
+        return;
+    }
+
+    if (action === "cancel") {
+        openConfirmModal({
+            title: `Cancel ${order.id}?`,
+            message: `Cancels order ${order.id} (${order.status}). Unpaid orders are deleted; paid orders stay recorded as CANCELLED.`,
+            confirmLabel: "Cancel Order",
+            confirmTone: "btn-danger",
+            noteLabel: "Reason (optional)",
+            notePlaceholder: "Cancelled by admin",
+            showSilentToggle: true,
+            defaultSilent: silent,
+            onConfirm: async ({ note, silent: modalSilent }) => {
+                await apiPost(`/api/orders/${encodeURIComponent(order.id)}/cancel`, {
+                    reason: note || "Cancelled by admin",
+                    force: true,
+                    silent: modalSilent,
+                });
+                showToast(`Order ${order.id} cancelled`, "info");
+                await loadOrdersData(ctx);
+                ctx.render();
+            },
+        });
+    }
+}
+
+/**
+ * Binds interactive events for the Orders view after render.
+ */
+export function bindOrdersView(rootEl, ctx) {
+    const viewRoot = rootEl.querySelector("#orders-view-root");
+    if (!viewRoot) return () => {};
+
+    const resultsEl = viewRoot.querySelector("#orders-results");
+    const refreshResultsOnly = () => {
+        if (resultsEl) {
+            resultsEl.innerHTML = renderOrdersSplitContent(ctx.state);
+        }
+    };
+
+    const cleanupSelects = wireCustomSelects(viewRoot, (action, val) => {
+        if (action === "set-order-sort") {
+            ctx.state.orderSort = val;
+            refreshResultsOnly();
+        }
+    });
+
+    const refreshBtn = viewRoot.querySelector("#btn-refresh-orders");
+    refreshBtn?.addEventListener("click", async () => {
+        ctx.state.ordersLoading = true;
+        ctx.render();
+        try {
+            await loadOrdersData(ctx);
+            showToast("Orders synced", "success");
+        } catch (err) {
+            showToast(err?.message || "Failed loading orders", "error");
+        } finally {
+            ctx.state.ordersLoading = false;
+            ctx.render();
+        }
+    });
+
+    viewRoot.querySelectorAll("[data-pill-action='order-filter']").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            ctx.state.orderFilter = btn.getAttribute("data-pill-val");
+            ctx.render();
+        });
+    });
+
+    const searchInput = viewRoot.querySelector("#order-search-input");
+    searchInput?.addEventListener("input", (e) => {
+        ctx.state.orderSearch = e.target.value;
+        refreshResultsOnly();
+    });
+
+    const handleResultsClick = (e) => {
+        const inspectBtn = e.target.closest("[data-inspect-order]");
+        if (inspectBtn) {
+            const id = inspectBtn.getAttribute("data-inspect-order");
+            ctx.state.selectedOrderId = id;
+            const order = ctx.state.orders.find((o) => o.id === id);
+            if (order) openMobileOrderModal(order, ctx);
+            return;
+        }
+
+        const actBtn = e.target.closest("[data-order-act]");
+        if (actBtn) {
+            const act = actBtn.getAttribute("data-order-act");
+            const id = actBtn.getAttribute("data-order-id");
+            void executeOrderAction(id, act, ctx);
+            return;
+        }
+
+        const silentSwitch = e.target.closest("[data-zw-switch='toggle-order-silent']");
+        if (silentSwitch) {
+            ctx.state.orderActionSilent = !ctx.state.orderActionSilent;
+            silentSwitch.setAttribute("aria-checked", ctx.state.orderActionSilent ? "true" : "false");
+            return;
+        }
+
+        const rowCard = e.target.closest("[data-select-order]");
+        if (rowCard && !e.target.closest("button")) {
+            ctx.state.selectedOrderId = rowCard.getAttribute("data-select-order");
+            refreshResultsOnly();
+        }
+    };
+
+    resultsEl?.addEventListener("click", handleResultsClick);
+
+    return () => {
+        cleanupSelects();
+        resultsEl?.removeEventListener("click", handleResultsClick);
+    };
+}
