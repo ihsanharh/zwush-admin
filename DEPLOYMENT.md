@@ -1,13 +1,18 @@
-# Cloudflare Pages deployment
+# Cloudflare Worker deployment
 
-This repository deploys as a Cloudflare Pages project. Set the Cloudflare
-custom deploy command to:
+This repository deploys as a Cloudflare Worker with static assets. For
+Cloudflare Workers Builds, set:
 
 ```sh
-bun run deploy
+# Build command
+bun run build
+
+# Deploy command
+bunx wrangler deploy
 ```
 
-The script uses the repository-pinned Wrangler binary to build the JavaScript
-and CSS assets, then deploy `./public` with `wrangler pages deploy`. Do not use
-`wrangler deploy`, which targets Workers and requires a Worker entry point or
-assets configuration.
+Alternatively, use `bun run deploy` as the deploy command and leave the
+separate build command empty; the script builds assets before deploying.
+
+`wrangler.jsonc` configures `worker.ts` and serves static assets from `./public`.
+Configure `WEBHOOK_SECRET` as a Cloudflare Worker secret.
