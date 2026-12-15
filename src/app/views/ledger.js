@@ -190,6 +190,27 @@ export function normalizeQuickLogMode(rawMode) {
     return MODE_ALIASES[String(rawMode).toLowerCase()] || "COIN_SALE";
 }
 
+/**
+ * Returns the default payment channel for a Quick Log mode.
+ */
+export function getDefaultQuickLogChannel(mode) {
+    const normalized = normalizeQuickLogMode(mode);
+    return normalized === "FX_DEPOSIT" || normalized === "PRIVE" || normalized === "BANK_ADJUST"
+        ? "BANK"
+        : "QRIS";
+}
+
+/**
+ * Returns the default account selection for a Quick Log mode.
+ */
+export function getDefaultQuickLogAccount(mode, firstAccount) {
+    const normalized = normalizeQuickLogMode(mode);
+    if (normalized === "OP_COST" || normalized === "PRIVE" || normalized === "BANK_ADJUST") {
+        return "__NONE__";
+    }
+    return firstAccount || "__NONE__";
+}
+
 function buildDynamicAccountOptions(accounts = [], wallets = [], mode = "filter") {
     const byTag = new Map();
     for (const acc of [...accounts, ...wallets]) {
@@ -439,9 +460,9 @@ function renderPresetChips(presets, actionAttr) {
  */
 export function renderQuickLogModalHtml(draft) {
     const mode = normalizeQuickLogMode(draft.mode);
-    const accountOpts = buildDynamicAccountOptions(draft.accounts || [], [], "picker");
+    const accountOpts = buildDynamicAccountOptions(draft.accounts || [], draft.wallets || [], "picker");
     const defaultAccount = draft.accountName || accountOpts.find((o) => o.value !== "__NONE__")?.value || "__NONE__";
-    const channel = draft.paymentChannel || (mode === "FX_DEPOSIT" || mode === "PRIVE" ? "BANK" : "QRIS");
+    const channel = draft.paymentChannel || getDefaultQuickLogChannel(mode);
     const tokenRate = Number(draft.rates?.tokenRateIdr) || CURRENT_BRAZIL_RATES.tokenRateIdr;
 
     let bodyHtml = "";
@@ -630,7 +651,7 @@ export function renderQuickLogModalHtml(draft) {
             </div>
             <div style="display:flex;flex-direction:column;gap:4px;">
               <span style="font-size:12px;font-weight:700;">Account (optional)</span>
-              ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: "__NONE__", action: "ql-set-account" })}
+              ${renderCustomSelect({ id: "ql-account", options: accountOpts, value: draft.accountName || "__NONE__", action: "ql-set-account" })}
             </div>
           </div>
         `;
@@ -699,7 +720,7 @@ export function renderQuickLogModalHtml(draft) {
     }
 
     return `
-      <div class="modal-panel" style="display:flex;flex-direction:column;gap:14px;">
+      <div style="display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h3 style="margin:0;font-size:16px;font-weight:900;">Quick Log Ledger Entry</h3>
@@ -769,14 +790,16 @@ function applyTokenPresetToPanel(panel, preset) {
  */
 export function openQuickLogModal(ctx, defaultMode = "COIN_SALE") {
     const { state } = ctx;
+    const initialMode = normalizeQuickLogMode(defaultMode);
     const accountOpts = buildDynamicAccountOptions(state.accounts || [], state.financeSummary?.accountWallets || [], "picker");
     const firstAcc = accountOpts.find((o) => o.value !== "__NONE__")?.value || "__NONE__";
 
     const draft = {
-        mode: normalizeQuickLogMode(defaultMode),
+        mode: initialMode,
         accounts: state.accounts || [],
-        accountName: firstAcc,
-        paymentChannel: "QRIS",
+        wallets: state.financeSummary?.accountWallets || [],
+        accountName: getDefaultQuickLogAccount(initialMode, firstAcc),
+        paymentChannel: getDefaultQuickLogChannel(initialMode),
         adjustKind: "CASHBACK_INTEREST",
         backdate: "",
         rates: state.ledgerRates || state.financeSummary?.weightedRates || null,
@@ -806,10 +829,10 @@ export function openQuickLogModal(ctx, defaultMode = "COIN_SALE") {
 
             panel.querySelectorAll("[data-ql-mode]").forEach((btn) => {
                 btn.addEventListener("click", () => {
-                    draft.mode = btn.getAttribute("data-ql-mode");
+                    draft.mode = normalizeQuickLogMode(btn.getAttribute("data-ql-mode"));
                     draft.backdate = panel.querySelector("#ql-backdate")?.value || "";
-                    draft.paymentChannel =
-                        draft.mode === "FX_DEPOSIT" || draft.mode === "PRIVE" ? "BANK" : "QRIS";
+                    draft.paymentChannel = getDefaultQuickLogChannel(draft.mode);
+                    draft.accountName = getDefaultQuickLogAccount(draft.mode, firstAcc);
                     mountBody();
                 });
             });
@@ -989,7 +1012,7 @@ export function renderBalanceSyncModalHtml({ tab = "sync", channels = {}, fromCh
             `;
 
     return `
-      <div class="modal-panel" style="display:flex;flex-direction:column;gap:14px;">
+      <div style="display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h3 style="margin:0;font-size:16px;font-weight:900;">Bank &amp; GoPay Merchant Sync</h3>
@@ -1371,7 +1394,7 @@ export function renderLedgerView(ctx) {
                        <strong>Windows Bundle Historic Log</strong> — Nov 13 – Dec 11, 2026 (Direct Bank Card Rp: 49K/1,020 MC + 70K/1,720 MC = Rp 119.000 per 20-tok account = Rp 5.950/tok). Read-only historic record.
                      </div>`
                   : `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
-                       <div style="width:240px;">
+                       <div style="width:min(240px,100%);">
                          ${renderCustomSelect({
                              id: "ledger-account",
                              options: accountsOpts,

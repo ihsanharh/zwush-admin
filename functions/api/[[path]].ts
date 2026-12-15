@@ -8,6 +8,7 @@ interface Env {
 interface RequestContext {
     request: Request;
     env: Env;
+    waitUntil?: (promise: Promise<unknown>) => void;
 }
 
 export const onRequest = async (context: RequestContext): Promise<Response> => {

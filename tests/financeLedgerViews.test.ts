@@ -398,6 +398,8 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
             MINECOIN_PRESETS,
             TOKEN_PRESETS,
             buildQuickLogPayload,
+            getDefaultQuickLogAccount,
+            getDefaultQuickLogChannel,
             renderQuickLogModalHtml,
         } = await import("../src/app/views/ledger.js");
 
@@ -535,5 +537,28 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
         expect(payloadWithoutBackdate.type).toBe("TOKEN_WRITE_OFF");
         expect(payloadWithoutBackdate.tokensOut).toBe(4);
         expect(payloadWithoutBackdate.occurredAt).toBeUndefined();
+
+        expect(getDefaultQuickLogChannel("FX_DEPOSIT")).toBe("BANK");
+        expect(getDefaultQuickLogChannel("PRIVE")).toBe("BANK");
+        expect(getDefaultQuickLogChannel("BANK_ADJUST")).toBe("BANK");
+        expect(getDefaultQuickLogChannel("COIN_SALE")).toBe("QRIS");
+        expect(getDefaultQuickLogAccount("OP_COST", "VaultBotDyn77")).toBe("__NONE__");
+        expect(getDefaultQuickLogAccount("PRIVE", "VaultBotDyn77")).toBe("__NONE__");
+        expect(getDefaultQuickLogAccount("BANK_ADJUST", "VaultBotDyn77")).toBe("__NONE__");
+        expect(getDefaultQuickLogAccount("COIN_SALE", "VaultBotDyn77")).toBe("VaultBotDyn77");
+
+        expect(tokModalHtml).not.toContain('class="modal-panel"');
+
+        const opModalWithWallets = renderQuickLogModalHtml({
+            mode: "OP_COST",
+            accounts: [],
+            wallets: [{ gamertag: "WalletFallback99", status: "ACTIVE" }],
+            accountName: "WalletFallback99",
+            paymentChannel: "QRIS",
+            rates: SAMPLE_SUMMARY.weightedRates,
+        });
+        expect(opModalWithWallets).toContain("WalletFallback99");
+        expect(opModalWithWallets).not.toContain('class="modal-panel"');
+        expect(opModalWithWallets).toContain('aria-selected="true"\n                      class="zw-option is-selected"\n                      data-zw-action="ql-set-account"\n                      data-zw-val="WalletFallback99"');
     });
 });

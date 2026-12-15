@@ -184,22 +184,32 @@ function renderPushBannerHtml() {
     `;
 }
 
-function renderPinLockView() {
-    const len = state.pinDigits.length;
-    const canUnlock = len >= 4 && len <= 8 && !state.pinSubmitting;
-    const dots = Array.from({ length: 8 }, (_, idx) => {
+const PIN_BACKSPACE_ICON = `<svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 6H9l-7 6 7 6h12a2 2 0 002-2V8a2 2 0 00-2-2zM17 10l-4 4m0-4l4 4"/></svg>`;
+
+function renderPinDotsHtml(len) {
+    return Array.from({ length: 8 }, (_, idx) => {
         const filled = idx < len;
         const requiredSlot = idx < 4;
         const border = filled ? "var(--accent)" : requiredSlot ? "var(--border-strong)" : "var(--border)";
         const bg = filled ? "var(--accent)" : "transparent";
-        const size = idx < Math.max(4, len) ? 13 : 9;
-        return `<span style="width:${size}px;height:${size}px;border-radius:99px;border:2px solid ${border};background:${bg};display:inline-block;transition:all 120ms ease;"></span>`;
+        const scale = filled || requiredSlot ? "1" : "0.72";
+        return `<span style="width:12px;height:12px;flex-shrink:0;border-radius:99px;border:2px solid ${border};background:${bg};display:inline-block;transform:scale(${scale});transition:transform 120ms ease,border-color 120ms ease,background-color 120ms ease;"></span>`;
     }).join("");
+}
+
+function renderPinErrorHtml(pinError) {
+    if (!pinError) return "";
+    return `<div style="padding:9px 12px;border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:12.5px;font-weight:700;">${esc(pinError)}</div>`;
+}
+
+export function renderPinLockView() {
+    const len = state.pinDigits.length;
+    const canUnlock = len >= 4 && len <= 8 && !state.pinSubmitting;
 
     return `
-      <div class="vault-shell-bg" style="display:flex;flex-direction:column;">
+      <div id="pin-lock-view" class="vault-shell-bg" style="display:flex;flex-direction:column;">
         ${renderPushBannerHtml()}
-        <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:20px;">
+        <div style="flex:1;display:flex;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));">
           <div class="surface hero-vault-glow" style="width:100%;max-width:360px;padding:26px 22px;text-align:center;display:flex;flex-direction:column;gap:16px;border-color:var(--border-strong);">
             <div style="display:flex;flex-direction:column;align-items:center;gap:8px;">
               ${brandMark(46)}
@@ -207,32 +217,67 @@ function renderPinLockView() {
               <span style="font-size:12.5px;color:var(--text-muted);">Enter your 4–8 digit admin PIN</span>
             </div>
 
-            <div style="display:flex;justify-content:center;align-items:center;gap:10px;min-height:22px;">
-              ${dots}
+            <div id="pin-dots" style="display:flex;justify-content:center;align-items:center;gap:10px;min-height:22px;">
+              ${renderPinDotsHtml(len)}
             </div>
 
-            ${
-                state.pinError
-                    ? `<div style="padding:9px 12px;border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:12.5px;font-weight:700;">${esc(state.pinError)}</div>`
-                    : ""
-            }
+            <div id="pin-error-slot" style="${state.pinError ? "" : "display:none;"}">${renderPinErrorHtml(state.pinError)}</div>
 
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px;">
+            <div id="pin-keypad" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;">
               ${[1, 2, 3, 4, 5, 6, 7, 8, 9, "Clear", 0, "Back"]
                   .map((k) => {
-                      const label = k === "Back" ? "⌫" : k;
-                      return `<button type="button" data-pin-key="${k}" class="btn btn-secondary mono" style="min-height:48px;font-size:15px;" ${state.pinSubmitting ? "disabled" : ""}>${label}</button>`;
+                      const disabledAttr = state.pinSubmitting ? "disabled" : "";
+                      if (k === "Clear") {
+                          return `<button type="button" data-pin-key="Clear" class="btn btn-secondary" style="min-height:48px;min-width:0;padding:8px 6px;font-size:13px;" ${disabledAttr}>Clear</button>`;
+                      }
+                      if (k === "Back") {
+                          return `<button type="button" data-pin-key="Back" class="btn btn-secondary" style="min-height:48px;min-width:0;padding:8px 6px;" aria-label="Backspace" ${disabledAttr}>${PIN_BACKSPACE_ICON}</button>`;
+                      }
+                      return `<button type="button" data-pin-key="${k}" class="btn btn-secondary mono" style="min-height:48px;min-width:0;padding:8px 6px;font-size:16px;" ${disabledAttr}>${k}</button>`;
                   })
                   .join("")}
             </div>
 
-            <button type="button" id="btn-pin-submit" class="btn btn-primary" style="min-height:44px;font-size:14px;" ${canUnlock ? "" : "disabled"}>
+            <button type="button" id="btn-pin-submit" class="btn btn-primary" style="width:100%;min-height:44px;font-size:14px;" ${canUnlock ? "" : "disabled"}>
               ${state.pinSubmitting ? "Verifying..." : "Unlock Vault"}
             </button>
           </div>
         </div>
       </div>
     `;
+}
+
+function syncPinLockUi() {
+    if (typeof document === "undefined") return;
+    const view = document.getElementById("pin-lock-view");
+    if (!view) {
+        render();
+        return;
+    }
+
+    const len = state.pinDigits.length;
+    const canUnlock = len >= 4 && len <= 8 && !state.pinSubmitting;
+
+    const dotsEl = view.querySelector("#pin-dots");
+    if (dotsEl) {
+        dotsEl.innerHTML = renderPinDotsHtml(len);
+    }
+
+    const errorSlot = view.querySelector("#pin-error-slot");
+    if (errorSlot) {
+        errorSlot.style.display = state.pinError ? "" : "none";
+        errorSlot.innerHTML = renderPinErrorHtml(state.pinError);
+    }
+
+    view.querySelectorAll("[data-pin-key]").forEach((btn) => {
+        btn.disabled = Boolean(state.pinSubmitting);
+    });
+
+    const submitBtn = view.querySelector("#btn-pin-submit");
+    if (submitBtn) {
+        submitBtn.disabled = !canUnlock;
+        submitBtn.textContent = state.pinSubmitting ? "Verifying..." : "Unlock Vault";
+    }
 }
 
 function renderLoadingView() {
@@ -251,13 +296,13 @@ async function submitPinLogin() {
     if (state.pinSubmitting) return;
     if (!/^\d{4,8}$/.test(state.pinDigits)) {
         state.pinError = "PIN must be 4 to 8 digits";
-        render();
+        syncPinLockUi();
         return;
     }
 
     state.pinSubmitting = true;
     state.pinError = "";
-    render();
+    syncPinLockUi();
 
     try {
         await apiPost("/api/admin/auth/login", { pin: state.pinDigits }, { skipAuthRedirect: true });
@@ -273,7 +318,7 @@ async function submitPinLogin() {
         state.pinSubmitting = false;
         state.pinDigits = "";
         state.pinError = err?.message || "Invalid PIN";
-        render();
+        syncPinLockUi();
     }
 }
 
@@ -428,6 +473,7 @@ function bindGlobalEvents() {
 
         const pinKeyBtn = target.closest("[data-pin-key]");
         if (pinKeyBtn && !state.authenticated) {
+            if (state.pinSubmitting) return;
             const key = pinKeyBtn.getAttribute("data-pin-key");
             state.pinError = "";
             if (key === "Clear") {
@@ -437,7 +483,7 @@ function bindGlobalEvents() {
             } else if (/^\d$/.test(key) && state.pinDigits.length < 8) {
                 state.pinDigits += key;
             }
-            render();
+            syncPinLockUi();
             return;
         }
 
@@ -486,17 +532,20 @@ function bindGlobalEvents() {
 
     document.addEventListener("keydown", (e) => {
         if (!state.checkingAuth && !state.authenticated) {
+            if (e.ctrlKey || e.metaKey || e.altKey || state.pinSubmitting) return;
             if (/^\d$/.test(e.key) && state.pinDigits.length < 8) {
                 state.pinDigits += e.key;
                 state.pinError = "";
-                render();
+                syncPinLockUi();
             } else if (e.key === "Backspace") {
+                e.preventDefault();
                 state.pinDigits = state.pinDigits.slice(0, -1);
-                render();
+                syncPinLockUi();
             } else if (e.key === "Escape") {
                 state.pinDigits = "";
-                render();
+                syncPinLockUi();
             } else if (e.key === "Enter" && state.pinDigits.length >= 4) {
+                e.preventDefault();
                 void submitPinLogin();
             }
         }
@@ -597,4 +646,6 @@ async function bootstrap() {
     }, POLL_INTERVAL_MS);
 }
 
-void bootstrap();
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+    void bootstrap();
+}

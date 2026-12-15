@@ -24,7 +24,7 @@ export default {
             return onRequest({
                 request,
                 env,
-                waitUntil: ctx ? (promise) => ctx.waitUntil(promise) : undefined,
+                waitUntil: ctx ? (promise: Promise<unknown>) => ctx.waitUntil(promise) : undefined,
             });
         }
 

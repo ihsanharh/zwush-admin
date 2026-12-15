@@ -100,7 +100,7 @@ html, body {
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 button, input, textarea {
@@ -156,6 +156,7 @@ body.modal-locked {
 
 .vault-shell-bg {
   min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--bg-page);
   background-image:
     radial-gradient(520px circle at 22% 4%, rgba(45, 140, 255, 0.16), transparent 70%),
@@ -488,10 +489,12 @@ tr:last-child td { border-bottom: none; }
   .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+@media (min-width: 900px) {
+  .grid-split { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+}
 @media (min-width: 1024px) {
   .grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .grid-split { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
 }
 
 .mobile-only { display: block; }
@@ -553,7 +556,7 @@ tr:last-child td { border-bottom: none; }
   border: 1px solid var(--border-strong);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 /* Modals / Mobile Bottom Sheets */
@@ -584,6 +587,7 @@ tr:last-child td { border-bottom: none; }
   width: 100%;
   max-width: 540px;
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-strong);

@@ -213,7 +213,7 @@ function renderWalletsAndValuationSection(state, summary) {
                                     ${w.costumeTokens > 0 ? `${fmtNum(w.costumeTokens)} costume &middot; ` : ""}TRY Hist: ${fmtNum(w.tryHist)}
                                   </span>
                                 </div>
-                                <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;">
+                                <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
                                   <div class="recessed" style="padding:10px;">
                                     <div style="font-size:12px;color:var(--text-muted);">BRL Active</div>
                                     <div class="mono" style="font-size:15px;font-weight:800;color:var(--success);margin-top:2px;">R$ ${esc(fmtRate(w.brl))}</div>

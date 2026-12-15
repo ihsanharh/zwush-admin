@@ -85,6 +85,9 @@ const server = Bun.serve({
         if (safePath !== PUBLIC_DIR && !safePath.startsWith(PUBLIC_DIR + path.sep)) {
             return new Response("Forbidden", { status: 403, headers: withSecurityHeaders() });
         }
+        if (path.basename(safePath) === "_headers") {
+            return new Response("Not Found", { status: 404, headers: withSecurityHeaders() });
+        }
 
         const file = Bun.file(safePath);
         if (await file.exists()) {

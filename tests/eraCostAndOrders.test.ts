@@ -16,7 +16,7 @@ import {
     reconcileFinanceSummaryWithOrders,
 } from "../src/app/eraCost.js";
 import { TURKEY_INVENTORY_LEDGER } from "../src/app/historicInventory.js";
-import { isOrderMarkedPrive, loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
+import { formatOrderPriveDescription, isOrderMarkedPrive, loadOrdersData, renderOrdersView } from "../src/app/views/orders.js";
 import { renderFinanceView } from "../src/app/views/finance.js";
 import { computePriceBreakdown } from "../src/app/views/home.js";
 import {
@@ -351,6 +351,12 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
         expect(classifyOrderEra(manyOrders[10]).id).toBe("ERA2");
         expect(isOrderMarkedPrive("ORD-0001", [{ type: "PRIVE", description: "Prive (Order ORD-0001)" }])).toBe(true);
         expect(isOrderMarkedPrive("ORD-0002", [{ type: "PRIVE", description: "Prive (Order ORD-0001)" }])).toBe(false);
+
+        const customPriveDesc = formatOrderPriveDescription("ORD-9999", "Owner gift", "Fallback");
+        expect(customPriveDesc).toBe("Owner gift (ORD-9999)");
+        expect(isOrderMarkedPrive("ORD-9999", [{ type: "PRIVE", description: customPriveDesc }])).toBe(true);
+        expect(formatOrderPriveDescription("ORD-9999", "Already ORD-9999 note", "Fallback")).toBe("Already ORD-9999 note");
+        expect(formatOrderPriveDescription("ORD-9999", "   ", "Fallback (ORD-9999)")).toBe("Fallback (ORD-9999)");
     });
 });
 
@@ -383,6 +389,7 @@ describe("Bank & GoPay Merchant Balance Sync and Settlement (src/app/views/ledge
         const syncHtml = renderBalanceSyncModalHtml({ tab: "sync", channels: { BANK: 0, QRIS: 0, DANA: 0, GOPAY: 0 } });
         expect(syncHtml).toContain("m-Banking (BANK)");
         expect(syncHtml).toContain("GoPay Merchant (QRIS)");
+        expect(syncHtml).not.toContain('class="modal-panel"');
         expect(syncHtml).not.toMatch(/<select\b/i);
 
         const transferHtml = renderBalanceSyncModalHtml({ tab: "transfer", channels: { BANK: 500000, QRIS: 250000 } });

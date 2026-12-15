@@ -75,6 +75,17 @@ describe("zwush-admin UI custom controls constraint", () => {
         expect(headers).toMatch(/\/sw\.js[\s\S]*?Cache-Control:\s*no-cache/);
         expect(headers).toMatch(/\/\*\.html[\s\S]*?Cache-Control:\s*no-cache/);
     });
+
+    it("keeps sticky/viewport/grid responsive layout rules aligned in public/styles.css", () => {
+        const cssPath = path.join(import.meta.dir, "../public/styles.css");
+        const css = fs.readFileSync(cssPath, "utf8");
+        expect(css).toContain("overflow-x: clip;");
+        expect(css).not.toContain("overflow-x: hidden;");
+        expect(css).toContain("min-height: 100dvh;");
+        expect(css).toContain("max-height: 90dvh;");
+        expect(css).toContain("grid-template-columns: repeat(5, minmax(0, 1fr));");
+        expect(css).toMatch(/@media \(min-width: 900px\)\s*\{\s*\.grid-split\s*\{/);
+    });
 });
 
 describe("zwush-admin custom UI component renderers", () => {
@@ -209,6 +220,22 @@ describe("zwush-admin custom UI component renderers", () => {
         expect(storeHtml).toContain("Send Test Push Notification");
         expect(storeHtml).not.toMatch(/<select\b/i);
         expect(storeHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+    });
+
+    it("renders PIN lock view with fixed dot geometry, symmetrical keypad, SVG backspace, and hidden error slot", async () => {
+        const { renderPinLockView } = await import("../src/app/main.js");
+        const pinHtml = renderPinLockView();
+
+        expect(pinHtml).toContain('id="pin-lock-view"');
+        expect(pinHtml).toContain('id="pin-dots"');
+        expect(pinHtml.match(/width:12px;height:12px;flex-shrink:0;/g)?.length).toBe(8);
+        expect(pinHtml).toContain('id="pin-error-slot" style="display:none;"');
+        expect(pinHtml).toContain("grid-template-columns:repeat(3,minmax(0,1fr));");
+        expect(pinHtml).toContain('data-pin-key="Back"');
+        expect(pinHtml).toContain("<svg");
+        expect(pinHtml).not.toContain("⌫");
+        expect(pinHtml).not.toMatch(/<select\b/i);
+        expect(pinHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
     });
 });
 

@@ -1,4 +1,21 @@
 export const MAX_PROXY_BODY_BYTES = 8 * 1024 * 1024;
+export const DEFAULT_PROXY_TIMEOUT_MS = 20_000;
+export const LONG_PROXY_TIMEOUT_MS = 90_000;
+
+/**
+ * Returns the upstream fetch timeout for the target pathname (extended for long-running gibot/marketplace endpoints).
+ */
+export function getProxyTimeoutMs(pathname: string): number {
+    if (
+        pathname === "/api/accounts/login" ||
+        pathname === "/api/accounts/refresh-all" ||
+        /^\/api\/accounts\/[^/]+\/refresh$/.test(pathname) ||
+        pathname === "/api/catalog/sync-marketplace"
+    ) {
+        return LONG_PROXY_TIMEOUT_MS;
+    }
+    return DEFAULT_PROXY_TIMEOUT_MS;
+}
 
 export const PAGE_CSP = [
     "default-src 'self'",
@@ -227,7 +244,7 @@ export async function proxyAdminApiRequest(options: AdminProxyRequestOptions): P
             method: request.method,
             headers: forwardHeaders,
             body: requestBody,
-            signal: AbortSignal.timeout(20000),
+            signal: AbortSignal.timeout(getProxyTimeoutMs(url.pathname)),
         });
 
         const outHeaders = buildAdminUpstreamResponseHeaders(upstreamRes.headers);

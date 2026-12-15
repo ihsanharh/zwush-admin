@@ -28,6 +28,16 @@ export function isOrderMarkedPrive(orderId, ledgerEntries = []) {
     );
 }
 
+/**
+ * Formats a Prive ledger description so custom notes always preserve the Order ID for detection.
+ */
+export function formatOrderPriveDescription(orderId, note, fallback) {
+    const clean = String(note || "").trim();
+    if (!clean) return fallback;
+    if (!orderId || clean.includes(orderId)) return clean;
+    return `${clean} (${orderId})`;
+}
+
 const GAMERTAG_REGEX = /^[A-Za-z0-9][A-Za-z0-9 _-]{2,15}$/;
 
 export function hasRefundRequest(order) {
@@ -471,7 +481,7 @@ export function renderOrdersView(ctx) {
             class="field-input"
             style="flex:1;min-width:210px;max-width:380px;"
           />
-          <div style="width:230px;">
+          <div style="width:min(230px,100%);">
             ${renderCustomSelect({
                 id: "order-sort",
                 options: sortOpts,
@@ -659,7 +669,11 @@ async function executeOrderAction(orderId, action, ctx) {
                 if (amount > 0) {
                     await apiPost("/api/admin/ledger", {
                         type: "PRIVE",
-                        description: note || `Prive (Skipped Payment · ${order.id})`,
+                        description: formatOrderPriveDescription(
+                            order.id,
+                            note,
+                            `Prive (Skipped Payment · ${order.id})`
+                        ),
                         accountName: null,
                         paymentChannel: "QRIS",
                         cashOut: amount,
@@ -690,7 +704,11 @@ async function executeOrderAction(orderId, action, ctx) {
                 if (amount > 0) {
                     await apiPost("/api/admin/ledger", {
                         type: "PRIVE",
-                        description: note || `Prive (Order ${order.id} · skipped payment)`,
+                        description: formatOrderPriveDescription(
+                            order.id,
+                            note,
+                            `Prive (Order ${order.id} · skipped payment)`
+                        ),
                         accountName: null,
                         paymentChannel: "QRIS",
                         cashOut: amount,

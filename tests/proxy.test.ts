@@ -1,7 +1,10 @@
 import { describe, it, expect } from "bun:test";
 import {
+    DEFAULT_PROXY_TIMEOUT_MS,
+    LONG_PROXY_TIMEOUT_MS,
     MAX_PROXY_BODY_BYTES,
     PAGE_CSP,
+    getProxyTimeoutMs,
     isAllowedAdminProxyRoute,
     proxyAdminApiRequest,
 } from "../lib/proxy";
@@ -214,5 +217,14 @@ describe("zwush-admin BFF proxy allowlist & security headers", () => {
         );
         expect(assetUrl).toBe("https://dash-ihfeuba.zwush.store/app.js");
         expect(await res.text()).toBe("asset");
+    });
+
+    it("uses extended proxy timeout for slow gibot/marketplace endpoints and default timeout otherwise", () => {
+        expect(getProxyTimeoutMs("/api/accounts/login")).toBe(LONG_PROXY_TIMEOUT_MS);
+        expect(getProxyTimeoutMs("/api/accounts/refresh-all")).toBe(LONG_PROXY_TIMEOUT_MS);
+        expect(getProxyTimeoutMs("/api/accounts/acc-123/refresh")).toBe(LONG_PROXY_TIMEOUT_MS);
+        expect(getProxyTimeoutMs("/api/catalog/sync-marketplace")).toBe(LONG_PROXY_TIMEOUT_MS);
+        expect(getProxyTimeoutMs("/api/orders")).toBe(DEFAULT_PROXY_TIMEOUT_MS);
+        expect(getProxyTimeoutMs("/api/admin/finance/summary")).toBe(DEFAULT_PROXY_TIMEOUT_MS);
     });
 });
