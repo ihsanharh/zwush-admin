@@ -222,13 +222,16 @@ describe("zwush-admin custom UI component renderers", () => {
         expect(storeHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
     });
 
-    it("renders PIN lock view with fixed dot geometry, symmetrical keypad, SVG backspace, and hidden error slot", async () => {
-        const { renderPinLockView } = await import("../src/app/main.js");
+    it("renders PIN lock view with centered dot indicator, symmetrical keypad, SVG backspace, and hidden error slot", async () => {
+        const { renderPinLockView, renderPinDotsHtml } = await import("../src/app/main.js");
         const pinHtml = renderPinLockView();
 
         expect(pinHtml).toContain('id="pin-lock-view"');
         expect(pinHtml).toContain('id="pin-dots"');
-        expect(pinHtml.match(/width:12px;height:12px;flex-shrink:0;/g)?.length).toBe(8);
+        expect(pinHtml.match(/width:12px;height:12px;flex-shrink:0;/g)?.length).toBe(4);
+        expect(renderPinDotsHtml(0).match(/background:transparent;/g)?.length).toBe(4);
+        expect(renderPinDotsHtml(4).match(/background:var\(--accent\);/g)?.length).toBe(4);
+        expect(renderPinDotsHtml(6).match(/background:var\(--accent\);/g)?.length).toBe(6);
         expect(pinHtml).toContain('id="pin-error-slot" style="display:none;"');
         expect(pinHtml).toContain("grid-template-columns:repeat(3,minmax(0,1fr));");
         expect(pinHtml).toContain('data-pin-key="Back"');

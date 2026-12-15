@@ -186,14 +186,13 @@ function renderPushBannerHtml() {
 
 const PIN_BACKSPACE_ICON = `<svg width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M21 6H9l-7 6 7 6h12a2 2 0 002-2V8a2 2 0 00-2-2zM17 10l-4 4m0-4l4 4"/></svg>`;
 
-function renderPinDotsHtml(len) {
-    return Array.from({ length: 8 }, (_, idx) => {
+export function renderPinDotsHtml(len) {
+    const count = Math.max(4, Math.min(8, Number(len) || 0));
+    return Array.from({ length: count }, (_, idx) => {
         const filled = idx < len;
-        const requiredSlot = idx < 4;
-        const border = filled ? "var(--accent)" : requiredSlot ? "var(--border-strong)" : "var(--border)";
+        const border = filled ? "var(--accent)" : "var(--border-strong)";
         const bg = filled ? "var(--accent)" : "transparent";
-        const scale = filled || requiredSlot ? "1" : "0.72";
-        return `<span style="width:12px;height:12px;flex-shrink:0;border-radius:99px;border:2px solid ${border};background:${bg};display:inline-block;transform:scale(${scale});transition:transform 120ms ease,border-color 120ms ease,background-color 120ms ease;"></span>`;
+        return `<span style="width:12px;height:12px;flex-shrink:0;border-radius:99px;border:2px solid ${border};background:${bg};display:inline-block;transition:border-color 120ms ease,background-color 120ms ease;"></span>`;
     }).join("");
 }
 
