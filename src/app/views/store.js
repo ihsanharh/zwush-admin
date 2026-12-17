@@ -22,6 +22,119 @@ import { getTheme, setTheme } from "../theme.js";
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+export const STOREFRONT_BASE_URL = "https://zwush.store";
+
+const LINK_GEN_MODES = [
+    { value: "ITEM", label: "Item Glow" },
+    { value: "FEATURED", label: "Featured" },
+    { value: "BANNER", label: "Promo Banner" },
+    { value: "CATEGORY", label: "Category / Search" },
+    { value: "VOUCHER_ONLY", label: "Voucher Only" },
+];
+
+const LINK_GEN_SORT_OPTIONS = [
+    { value: "", label: "Default (Popular)" },
+    { value: "price-asc", label: "Price: Low to High" },
+    { value: "price-desc", label: "Price: High to Low" },
+    { value: "discount-desc", label: "Biggest Discount" },
+    { value: "name-asc", label: "Name: A – Z" },
+    { value: "name-desc", label: "Name: Z – A" },
+];
+
+function sanitizeVoucherCode(raw) {
+    return String(raw || "")
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, "")
+        .slice(0, 32);
+}
+
+/**
+ * Builds a shareable zwush.store URL with deep-link query parameters matching zwush-web.
+ */
+export function buildStorefrontShareUrl(config = {}, baseUrl = STOREFRONT_BASE_URL) {
+    const cleanBase = String(baseUrl || STOREFRONT_BASE_URL).trim().replace(/\/+$/, "") || STOREFRONT_BASE_URL;
+    const mode = String(config?.targetMode || "ITEM").toUpperCase();
+    const params = new URLSearchParams();
+
+    if (mode === "ITEM") {
+        const itemName = String(config?.itemName || "").trim();
+        if (itemName) {
+            params.set("item", itemName);
+        }
+    } else if (mode === "FEATURED") {
+        params.set("featured", "1");
+    } else if (mode === "BANNER") {
+        const bannerVal = String(config?.bannerId || "1").trim() || "1";
+        params.set("banner", bannerVal);
+    } else if (mode === "CATEGORY") {
+        const cat = String(config?.category || "").trim();
+        const q = String(config?.searchQuery || "").trim();
+        const sort = String(config?.sort || "").trim();
+        if (cat && cat !== "all") {
+            params.set("category", cat);
+        }
+        if (q) {
+            params.set("q", q);
+        }
+        if (sort) {
+            params.set("sort", sort);
+        }
+    }
+
+    const cleanVoucher = sanitizeVoucherCode(config?.voucherCode);
+    if (cleanVoucher) {
+        params.set("voucher", cleanVoucher);
+    }
+
+    if (config?.openCheckout && (mode === "ITEM" || mode === "FEATURED")) {
+        params.set("checkout", "1");
+    }
+
+    const qs = params.toString();
+    return qs ? `${cleanBase}/?${qs}` : `${cleanBase}/`;
+}
+
+function createDefaultLinkGenState(state = {}) {
+    const catalog = Array.isArray(state.catalogItems) ? state.catalogItems : [];
+    const banners = Array.isArray(state.banners) ? state.banners : [];
+    const firstEnabledBanner = banners.find((b) => b?.enabled) || banners[0] || null;
+    return {
+        targetMode: "ITEM",
+        itemName: catalog[0]?.name || "",
+        itemSearch: "",
+        bannerId: firstEnabledBanner?.id || "",
+        category: "",
+        searchQuery: "",
+        sort: "",
+        voucherCode: "",
+        openCheckout: false,
+    };
+}
+
+function getLinkGenState(state) {
+    const defaults = createDefaultLinkGenState(state);
+    if (!state.linkGen || typeof state.linkGen !== "object") {
+        state.linkGen = defaults;
+    }
+    const lg = state.linkGen;
+    if (!lg.itemName && !lg._itemEdited && defaults.itemName) {
+        lg.itemName = defaults.itemName;
+    }
+    if (!lg.bannerId && defaults.bannerId) {
+        lg.bannerId = defaults.bannerId;
+    }
+    return lg;
+}
+
+async function copyTextSafe(text, successMsg = "Copied to clipboard") {
+    try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg, "success");
+    } catch {
+        showToast("Copy failed; select URL manually", "warning");
+    }
+}
 
 function urlBase64ToUint8Array(base64String) {
     const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -336,7 +449,8 @@ function renderVouchersCard(state) {
                                       extraAttr: `data-voucher-code="${esc(v.code)}"`,
                                   })}
                                 </div>
-                                <div style="display:flex;gap:6px;justify-content:flex-end;">
+                                <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;">
+                                  <button type="button" data-copy-store-url="${esc(buildStorefrontShareUrl({ targetMode: "VOUCHER_ONLY", voucherCode: v.code }))}" class="btn btn-sm btn-secondary">Copy Link</button>
                                   <button type="button" data-voucher-edit="${esc(v.code)}" class="btn btn-sm btn-secondary">Edit</button>
                                   <button type="button" data-voucher-del="${esc(v.code)}" class="btn btn-sm btn-danger">Delete</button>
                                 </div>
@@ -395,7 +509,10 @@ function renderBannersAndFeaturedCard(state) {
                     ? `<img src="/api/featured/image?v=${encodeURIComponent(feat.updatedAt || "")}" alt="Featured bundle" style="width:96px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--border);" />`
                     : `<span style="font-size:11.5px;color:var(--text-muted);">No image uploaded</span>`
             }
-            <button type="button" id="btn-edit-featured" class="btn btn-sm btn-secondary">Configure Featured</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" data-copy-store-url="${esc(buildStorefrontShareUrl({ targetMode: "FEATURED" }))}" class="btn btn-sm btn-secondary">Copy Link</button>
+              <button type="button" id="btn-edit-featured" class="btn btn-sm btn-secondary">Configure Featured</button>
+            </div>
           </div>
         </div>
 
@@ -432,6 +549,7 @@ function renderBannersAndFeaturedCard(state) {
                                       action: "toggle-banner",
                                       extraAttr: `data-banner-id="${esc(b.id)}"`,
                                   })}
+                                  <button type="button" data-copy-store-url="${esc(buildStorefrontShareUrl({ targetMode: "BANNER", bannerId: b.id }))}" class="btn btn-sm btn-secondary">Link</button>
                                   <button type="button" data-banner-edit="${esc(b.id)}" class="btn btn-sm btn-secondary">Edit</button>
                                   <button type="button" data-banner-del="${esc(b.id)}" class="btn btn-sm btn-danger">&times;</button>
                                 </div>
@@ -441,6 +559,207 @@ function renderBannersAndFeaturedCard(state) {
                         .join("")}
                    </div>`
         }
+      </div>
+    `;
+}
+
+function renderLinkGeneratorCard(state) {
+    const lg = getLinkGenState(state);
+    const mode = LINK_GEN_MODES.some((m) => m.value === lg.targetMode) ? lg.targetMode : "ITEM";
+    const catalog = Array.isArray(state.catalogItems) ? state.catalogItems : [];
+    const banners = Array.isArray(state.banners) ? state.banners : [];
+    const vouchers = Array.isArray(state.vouchers) ? state.vouchers : [];
+    const feat = state.featured || {};
+
+    const itemQuery = String(lg.itemSearch || "").trim().toLowerCase();
+    const filteredCatalog = itemQuery
+        ? catalog.filter((it) => String(it?.name || "").toLowerCase().includes(itemQuery))
+        : catalog;
+    const itemOpts =
+        filteredCatalog.length > 0
+            ? filteredCatalog.slice(0, 60).map((it) => ({
+                  value: it.name,
+                  label: `${it.name} (${it.tokenCost} tok)`,
+              }))
+            : [{ value: "", label: catalog.length === 0 ? "Catalog not loaded yet" : "No matching catalog items" }];
+
+    const bannerOpts = [
+        { value: "1", label: "First Active Banner (1)" },
+        ...banners.map((b) => ({
+            value: b.id,
+            label: `#${b.sortOrder} · ${b.title}${b.enabled ? "" : " (DISABLED)"}`,
+        })),
+    ];
+
+    const categorySet = new Set();
+    for (const it of catalog) {
+        const catVal = String(it?.categoryId || it?.category || "").trim().toLowerCase();
+        if (catVal) categorySet.add(catVal);
+    }
+    const categoryOpts = [
+        { value: "", label: "All Categories" },
+        ...Array.from(categorySet)
+            .sort()
+            .map((cat) => ({ value: cat, label: cat.charAt(0).toUpperCase() + cat.slice(1) })),
+    ];
+
+    const sortedVouchers = [...vouchers].sort((a, b) => Number(Boolean(b?.active)) - Number(Boolean(a?.active)));
+    const voucherOpts = [
+        { value: "", label: "No voucher" },
+        ...sortedVouchers.map((v) => {
+            const valLabel = v.discountType === "PERCENT" ? `${v.discountValue}%` : fmtRp(v.discountValue);
+            return {
+                value: v.code,
+                label: `${v.code} (${valLabel})${v.active ? "" : " · INACTIVE"}`,
+            };
+        }),
+    ];
+    const cleanVoucher = sanitizeVoucherCode(lg.voucherCode);
+    if (cleanVoucher && !voucherOpts.some((o) => o.value === cleanVoucher)) {
+        voucherOpts.push({ value: cleanVoucher, label: `${cleanVoucher} (Custom)` });
+    }
+
+    const generatedUrl = buildStorefrontShareUrl(lg);
+
+    let modeFieldsHtml = "";
+    if (mode === "ITEM") {
+        modeFieldsHtml = `
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;">
+              <span>Filter Catalog Items</span>
+              <input id="lg-item-search" type="search" class="field-input" value="${esc(lg.itemSearch || "")}" placeholder="Search item name..." />
+            </label>
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              <span style="font-size:12px;font-weight:700;">Pick Catalog Item</span>
+              ${renderCustomSelect({
+                  id: "lg-item-select",
+                  options: itemOpts,
+                  value: lg.itemName || itemOpts[0]?.value || "",
+                  action: "lg-set-item",
+                  placeholder: "Choose catalog item...",
+              })}
+            </div>
+          </div>
+          <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;">
+            <span>Target Item Query (?item=)</span>
+            <input id="lg-item-input" type="text" class="field-input" value="${esc(lg.itemName || "")}" placeholder="Exact item name, #01, or slug (e.g. Hive+ Rank)" />
+          </label>
+        `;
+    } else if (mode === "FEATURED") {
+        modeFieldsHtml = `
+          <div class="recessed" style="padding:10px 12px;font-size:12px;color:var(--text-secondary);">
+            Redirects visitors to your active <strong>Featured Bundle</strong>
+            ${feat.configured && feat.itemName ? ` (<span class="mono">${esc(feat.itemName)}</span>)` : ""}
+            and glows it in the catalog (falls back to promo banner / top popular item if Featured is disabled).
+          </div>
+        `;
+    } else if (mode === "BANNER") {
+        modeFieldsHtml = `
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <span style="font-size:12px;font-weight:700;">Target Promo Banner Slide</span>
+            ${renderCustomSelect({
+                id: "lg-banner-select",
+                options: bannerOpts,
+                value: lg.bannerId || "1",
+                action: "lg-set-banner",
+            })}
+          </div>
+        `;
+    } else if (mode === "CATEGORY") {
+        modeFieldsHtml = `
+          <div class="grid-3">
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              <span style="font-size:12px;font-weight:700;">Category</span>
+              ${renderCustomSelect({
+                  id: "lg-category-select",
+                  options: categoryOpts,
+                  value: lg.category || "",
+                  action: "lg-set-category",
+              })}
+            </div>
+            <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;">
+              <span>Search Filter (?q=)</span>
+              <input id="lg-search-input" type="search" class="field-input" value="${esc(lg.searchQuery || "")}" placeholder="Optional keyword..." />
+            </label>
+            <div style="display:flex;flex-direction:column;gap:5px;">
+              <span style="font-size:12px;font-weight:700;">Sort Order</span>
+              ${renderCustomSelect({
+                  id: "lg-sort-select",
+                  options: LINK_GEN_SORT_OPTIONS,
+                  value: lg.sort || "",
+                  action: "lg-set-sort",
+              })}
+            </div>
+          </div>
+        `;
+    } else {
+        modeFieldsHtml = `
+          <div class="recessed" style="padding:10px 12px;font-size:12px;color:var(--text-secondary);">
+            Shows a floating voucher notice banner at the top of <strong>zwush.store</strong> and auto-applies the promo code as soon as the buyer picks any item.
+          </div>
+        `;
+    }
+
+    return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Storefront Link Generator</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Build shareable zwush.store deep-links with spotlight glow, featured redirect &amp; voucher autofill</div>
+          </div>
+          <button type="button" id="btn-lg-reset" class="btn btn-sm btn-ghost">Reset</button>
+        </div>
+
+        <div style="overflow-x:auto;" class="no-scrollbar">
+          ${renderPillGroup({
+              options: LINK_GEN_MODES,
+              value: mode,
+              action: "lg-mode",
+          })}
+        </div>
+
+        ${modeFieldsHtml}
+
+        <div class="grid-2">
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            <span style="font-size:12px;font-weight:700;">Autofill Promo Voucher</span>
+            ${renderCustomSelect({
+                id: "lg-voucher-select",
+                options: voucherOpts,
+                value: cleanVoucher,
+                action: "lg-set-voucher",
+            })}
+          </div>
+          <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;">
+            <span>Or Custom Voucher Code (?voucher=)</span>
+            <input id="lg-voucher-input" type="text" class="field-input mono" maxlength="32" value="${esc(lg.voucherCode || "")}" placeholder="e.g. ZWUSH10" style="text-transform:uppercase;" />
+          </label>
+        </div>
+
+        ${
+            mode === "ITEM" || mode === "FEATURED"
+                ? `<div class="recessed" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                     <div>
+                       <div style="font-size:12.5px;font-weight:700;">Auto-Open Checkout Modal</div>
+                       <div style="font-size:11.5px;color:var(--text-muted);">Adds &amp;checkout=1 to open QRIS checkout right after spotlighting</div>
+                     </div>
+                     ${renderCustomSwitch({
+                         id: "lg-switch-checkout",
+                         checked: Boolean(lg.openCheckout),
+                         label: "Auto-Open Checkout Modal",
+                     })}
+                   </div>`
+                : ""
+        }
+
+        <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
+          <div style="font-size:11.5px;font-weight:700;color:var(--text-muted);">Shareable Storefront URL</div>
+          <div id="lg-url-preview" class="mono" style="font-size:12.5px;font-weight:700;color:var(--accent-text);word-break:break-all;user-select:all;">${esc(generatedUrl)}</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" id="btn-lg-copy" class="btn btn-sm btn-primary">Copy Link</button>
+            <a id="btn-lg-open" href="${esc(generatedUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">Open Preview &rarr;</a>
+          </div>
+        </div>
       </div>
     `;
 }
@@ -566,6 +885,8 @@ export function renderStoreView(ctx) {
           ${renderVouchersCard(state)}
           ${renderBannersAndFeaturedCard(state)}
         </div>
+
+        ${renderLinkGeneratorCard(state)}
 
         ${renderSecurityAndPushCards(state)}
       </div>
@@ -1220,6 +1541,105 @@ export function bindStoreView(rootEl, ctx) {
     const viewRoot = rootEl.querySelector("#store-view-root");
     if (!viewRoot) return () => {};
 
+    const refreshLinkGenPreview = () => {
+        const lg = getLinkGenState(ctx.state);
+        const nextUrl = buildStorefrontShareUrl(lg);
+        const previewEl = viewRoot.querySelector("#lg-url-preview");
+        if (previewEl) previewEl.textContent = nextUrl;
+        const openLink = viewRoot.querySelector("#btn-lg-open");
+        if (openLink) openLink.setAttribute("href", nextUrl);
+    };
+
+    const cleanupSelects = wireCustomSelects(viewRoot, (action, val) => {
+        const lg = getLinkGenState(ctx.state);
+        if (action === "lg-set-item") {
+            lg.itemName = val || "";
+            lg._itemEdited = true;
+            const itemInput = viewRoot.querySelector("#lg-item-input");
+            if (itemInput) itemInput.value = lg.itemName;
+            refreshLinkGenPreview();
+        } else if (action === "lg-set-banner") {
+            lg.bannerId = val || "1";
+            refreshLinkGenPreview();
+        } else if (action === "lg-set-category") {
+            lg.category = val || "";
+            refreshLinkGenPreview();
+        } else if (action === "lg-set-sort") {
+            lg.sort = val || "";
+            refreshLinkGenPreview();
+        } else if (action === "lg-set-voucher") {
+            lg.voucherCode = val || "";
+            const voucherInput = viewRoot.querySelector("#lg-voucher-input");
+            if (voucherInput) voucherInput.value = lg.voucherCode;
+            refreshLinkGenPreview();
+        }
+    });
+
+    wirePillGroup(viewRoot, "lg-mode", (val) => {
+        const lg = getLinkGenState(ctx.state);
+        lg.targetMode = val || "ITEM";
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#lg-item-search")?.addEventListener("input", (e) => {
+        const lg = getLinkGenState(ctx.state);
+        const selStart = e.target.selectionStart;
+        const selEnd = e.target.selectionEnd;
+        lg.itemSearch = e.target.value;
+        ctx.render();
+        const nextInput = rootEl.querySelector("#lg-item-search");
+        if (nextInput) {
+            nextInput.focus();
+            if (selStart !== null && selEnd !== null) {
+                nextInput.setSelectionRange(selStart, selEnd);
+            }
+        }
+    });
+
+    viewRoot.querySelector("#lg-item-input")?.addEventListener("input", (e) => {
+        const lg = getLinkGenState(ctx.state);
+        lg.itemName = e.target.value;
+        lg._itemEdited = true;
+        refreshLinkGenPreview();
+    });
+
+    viewRoot.querySelector("#lg-search-input")?.addEventListener("input", (e) => {
+        const lg = getLinkGenState(ctx.state);
+        lg.searchQuery = e.target.value;
+        refreshLinkGenPreview();
+    });
+
+    viewRoot.querySelector("#lg-voucher-input")?.addEventListener("input", (e) => {
+        const lg = getLinkGenState(ctx.state);
+        lg.voucherCode = e.target.value;
+        refreshLinkGenPreview();
+    });
+
+    viewRoot.querySelector("#lg-switch-checkout")?.addEventListener("click", () => {
+        const lg = getLinkGenState(ctx.state);
+        lg.openCheckout = !lg.openCheckout;
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#btn-lg-copy")?.addEventListener("click", () => {
+        const url = buildStorefrontShareUrl(getLinkGenState(ctx.state));
+        void copyTextSafe(url, "Storefront link copied");
+    });
+
+    viewRoot.querySelector("#btn-lg-reset")?.addEventListener("click", () => {
+        ctx.state.linkGen = createDefaultLinkGenState(ctx.state);
+        ctx.render();
+    });
+
+    viewRoot.querySelectorAll("[data-copy-store-url]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const url = btn.getAttribute("data-copy-store-url");
+            if (url) {
+                void copyTextSafe(url, "Storefront link copied");
+            }
+        });
+    });
+
     viewRoot.querySelector("#btn-refresh-store")?.addEventListener("click", async () => {
         try {
             await loadStoreData(ctx);
@@ -1516,5 +1936,7 @@ export function bindStoreView(rootEl, ctx) {
         }
     });
 
-    return () => {};
+    return () => {
+        cleanupSelects();
+    };
 }

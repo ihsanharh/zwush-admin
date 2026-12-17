@@ -137,7 +137,7 @@ describe("zwush-admin custom UI component renderers", () => {
 
     it("renders Orders Master-Detail and Store dynamic GiftAccount views cleanly", async () => {
         const { renderOrdersView, countOrdersNeedingAction } = await import("../src/app/views/orders.js");
-        const { renderStoreView } = await import("../src/app/views/store.js");
+        const { buildStorefrontShareUrl, renderStoreView } = await import("../src/app/views/store.js");
 
         const sampleOrders = [
             {
@@ -205,8 +205,9 @@ describe("zwush-admin custom UI component renderers", () => {
                 maintenance: { active: true, source: "manual", reason: "Scheduled check" },
                 globalDiscount: 15,
                 vouchers: [{ code: "ZWUSH15", discountType: "PERCENT", discountValue: 15, usedCount: 1, maxUses: 10, active: true }],
-                banners: [],
-                featured: { configured: false },
+                banners: [{ id: "ban-1", title: "Promo Hero", sortOrder: 0, actionType: "NONE", enabled: true }],
+                featured: { configured: true, enabled: true, available: true, itemName: "Hive+ Rank" },
+                catalogItems: [{ id: "it-1", name: "Hive+ Rank", categoryId: "rank", tokenCost: 11 }],
                 vapid: { configured: true, publicKey: "BEl..." },
                 pushSubscriptions: [],
                 localPushEndpoint: null,
@@ -216,10 +217,46 @@ describe("zwush-admin custom UI component renderers", () => {
         expect(storeHtml).toContain("Archive");
         expect(storeHtml).toContain("Ban");
         expect(storeHtml).toContain("ZWUSH15");
+        expect(storeHtml).toContain("Storefront Link Generator");
+        expect(storeHtml).toContain('id="lg-url-preview"');
+        expect(storeHtml).toContain("https://zwush.store/?item=Hive%2B+Rank");
+        expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?voucher=ZWUSH15"');
+        expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?featured=1"');
+        expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?banner=ban-1"');
         expect(storeHtml).toContain("Update Admin PIN");
         expect(storeHtml).toContain("Send Test Push Notification");
         expect(storeHtml).not.toMatch(/<select\b/i);
         expect(storeHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+
+        expect(
+            buildStorefrontShareUrl({
+                targetMode: "ITEM",
+                itemName: "Hive+ Rank",
+                voucherCode: " zwush15! ",
+                openCheckout: true,
+            })
+        ).toBe("https://zwush.store/?item=Hive%2B+Rank&voucher=ZWUSH15&checkout=1");
+        expect(buildStorefrontShareUrl({ targetMode: "FEATURED", openCheckout: true })).toBe(
+            "https://zwush.store/?featured=1&checkout=1"
+        );
+        expect(buildStorefrontShareUrl({ targetMode: "BANNER", bannerId: "ban-2" })).toBe(
+            "https://zwush.store/?banner=ban-2"
+        );
+        expect(
+            buildStorefrontShareUrl({
+                targetMode: "CATEGORY",
+                category: "rank",
+                searchQuery: "ultimate",
+                sort: "price-asc",
+            })
+        ).toBe("https://zwush.store/?category=rank&q=ultimate&sort=price-asc");
+        expect(
+            buildStorefrontShareUrl({
+                targetMode: "VOUCHER_ONLY",
+                voucherCode: "vip_20",
+                openCheckout: true,
+            })
+        ).toBe("https://zwush.store/?voucher=VIP_20");
     });
 
     it("renders PIN lock view with centered dot indicator, symmetrical keypad, SVG backspace, and hidden error slot", async () => {
