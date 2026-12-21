@@ -914,23 +914,47 @@ function openAddAccountModal(ctx) {
                 if (!panel.isConnected) return;
 
                 const verifyUrl = res.fullUrl || res.verificationUri || "https://www.microsoft.com/link";
+                const proxiedUrl = typeof res.loginBrowserUrl === "string" && res.loginBrowserUrl ? res.loginBrowserUrl : "";
                 statusBox.innerHTML = `
+                  ${
+                    proxiedUrl
+                      ? `<div class="recessed" style="padding:14px;display:flex;flex-direction:column;gap:10px;border:1px solid var(--accent-border);">
+                          <div style="font-size:12px;color:var(--accent-text);font-weight:800;letter-spacing:0.04em;">PROXIED VPS BROWSER (RECOMMENDED)</div>
+                          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.45;">
+                            Opens a remote browser on your VPS routed through the same residential proxy so your personal phone/PC IP is never exposed to Microsoft.
+                          </div>
+                          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <a href="${esc(proxiedUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="flex:1;text-align:center;">Open Proxied Login Browser &rarr;</a>
+                            <button type="button" id="btn-copy-proxied-url" class="btn btn-secondary">Copy Proxied Link</button>
+                          </div>
+                        </div>`
+                      : ""
+                  }
                   <div class="recessed" style="padding:14px;text-align:center;display:flex;flex-direction:column;gap:10px;">
-                    <div style="font-size:12px;color:var(--text-muted);font-weight:700;">ENTER THIS DEVICE CODE AT MICROSOFT</div>
+                    <div style="font-size:12px;color:var(--text-muted);font-weight:700;">DEVICE CODE</div>
                     <div class="mono" style="font-size:26px;font-weight:900;letter-spacing:0.14em;color:var(--accent-text);user-select:all;">${esc(res.userCode)}</div>
                     <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
                       <button type="button" id="btn-copy-device-code" class="btn btn-sm btn-secondary">Copy Code</button>
-                      <a href="${esc(verifyUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Open Microsoft Link &rarr;</a>
+                      <a href="${esc(verifyUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm ${proxiedUrl ? "btn-secondary" : "btn-primary"}">${proxiedUrl ? "Direct Microsoft Link (Exposes Own IP)" : "Open Microsoft Link &rarr;"}</a>
                     </div>
                   </div>
                   <div style="font-size:12.5px;color:var(--text-secondary);">
-                    Sign in with the Minecraft gift account. Once you approve in your browser, click below to check the account list.
+                    Sign in with the Minecraft gift account. Once approved, click below to refresh the account list.
                   </div>
                   <div style="display:flex;justify-content:flex-end;gap:8px;">
                     <button type="button" data-modal-close class="btn btn-secondary">Close</button>
                     <button type="button" id="btn-check-ms-done" class="btn btn-success">Refresh Accounts</button>
                   </div>
                 `;
+
+                panel.querySelector("#btn-copy-proxied-url")?.addEventListener("click", async () => {
+                    try {
+                        await navigator.clipboard.writeText(proxiedUrl);
+                        showToast("Proxied login link copied", "success");
+                    } catch {
+                        showToast("Copy failed; open link directly", "warning");
+                    }
+                });
 
                 panel.querySelector("#btn-copy-device-code")?.addEventListener("click", async () => {
                     try {
