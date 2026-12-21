@@ -344,7 +344,7 @@ describe("Finance Suite view (src/app/views/finance.js)", () => {
 });
 
 describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", () => {
-    it("loads ledger with account/type/showTryHistory/search params, renders dynamic filter controls, and guards delete on auto HIVE_SALE rows", async () => {
+    it("loads ledger with account/type/showTryHistory/search params, renders dynamic filter controls, and renders edit/delete for both auto and manual rows", async () => {
         const { loadLedgerData, renderLedgerView } = await import("../src/app/views/ledger.js");
 
         const requestedUrls: string[] = [];
@@ -385,9 +385,11 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
         expect(html).toContain('role="switch"');
         expect(html).toContain("Banned / Write-Off");
         expect(html).toContain('data-pill-val="TOKEN_WRITE_OFF"');
-        // Manual entry can be deleted; auto HIVE_SALE must not render delete button
+        // Both auto HIVE_SALE and manual entries render Edit and Delete controls in live Ledger tab
+        expect(html).toContain('data-ledger-edit="led-manual-1"');
         expect(html).toContain('data-ledger-del="led-manual-1"');
-        expect(html).not.toContain('data-ledger-del="led-hive-1"');
+        expect(html).toContain('data-ledger-edit="led-hive-1"');
+        expect(html).toContain('data-ledger-del="led-hive-1"');
         expect(html).not.toMatch(/<select\b/i);
         expect(html).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
     });
@@ -397,9 +399,11 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
             QUICK_LOG_MODES,
             MINECOIN_PRESETS,
             TOKEN_PRESETS,
+            buildEditLedgerPayload,
             buildQuickLogPayload,
             getDefaultQuickLogAccount,
             getDefaultQuickLogChannel,
+            renderEditLedgerModalHtml,
             renderQuickLogModalHtml,
         } = await import("../src/app/views/ledger.js");
 
@@ -445,7 +449,8 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
         expect(tokModalHtml).toContain("10 tok / 1,340 MC");
         expect(tokModalHtml).toContain("20 tok / 2,635 MC");
         expect(tokModalHtml).toContain("50 tok / 5,990 MC");
-        expect(tokModalHtml).toContain('type="date"');
+        expect(tokModalHtml).toContain('type="datetime-local"');
+        expect(tokModalHtml).toContain('id="ql-set-now"');
         expect(tokModalHtml).toContain("VaultBotDyn77");
         expect(tokModalHtml).not.toMatch(/<select\b/i);
         expect(tokModalHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
@@ -528,6 +533,16 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
         expect(payloadWithBackdate.accountName).toBe("VaultBotDyn77");
         expect(payloadWithBackdate.occurredAt).toBe(new Date("2026-12-10T12:00:00+07:00").toISOString());
 
+        const payloadWithDateTime = buildQuickLogPayload("TOKEN_CONVERT", {
+            description: "50 gift tokens",
+            accountName: "VaultBotDyn77",
+            tokensIn: 50,
+            minecoinsOut: 5990,
+            backdate: "2026-12-10T15:45",
+        });
+        expect(payloadWithDateTime.type).toBe("TOKEN_CONVERT");
+        expect(payloadWithDateTime.occurredAt).toBe(new Date("2026-12-10T15:45").toISOString());
+
         const payloadWithoutBackdate = buildQuickLogPayload("TOKEN_WRITE_OFF", {
             description: "Account banned",
             accountName: "BannedBotOld",
@@ -560,5 +575,83 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
         expect(opModalWithWallets).toContain("WalletFallback99");
         expect(opModalWithWallets).not.toContain('class="modal-panel"');
         expect(opModalWithWallets).toContain('aria-selected="true"\n                      class="zw-option is-selected"\n                      data-zw-action="ql-set-account"\n                      data-zw-val="WalletFallback99"');
+    });
+
+    it("renders Edit Ledger modal for auto and manual entries, preserves historic accounts, and builds PATCH payloads", async () => {
+        const { buildEditLedgerPayload, renderEditLedgerModalHtml } = await import("../src/app/views/ledger.js");
+
+        const autoEntry = makeState().ledgerEntries[0];
+        const autoEditHtml = renderEditLedgerModalHtml({
+            ...autoEntry,
+            accountName: "RetiredBotHistoric",
+            accounts: makeState().accounts,
+            wallets: SAMPLE_SUMMARY.accountWallets,
+        });
+
+        expect(autoEditHtml).toContain("Edit Ledger Entry");
+        expect(autoEditHtml).toContain("Auto-synced order entry");
+        expect(autoEditHtml).toContain('id="el-occurred-at" type="datetime-local"');
+        expect(autoEditHtml).toContain('id="el-delete"');
+        expect(autoEditHtml).toContain("RetiredBotHistoric");
+        expect(autoEditHtml).toContain('data-zw-action="el-set-type"');
+        expect(autoEditHtml).toContain('data-zw-action="el-set-account"');
+        expect(autoEditHtml).toContain('data-zw-action="el-set-channel"');
+        expect(autoEditHtml).toContain('data-zw-action="el-set-fx-currency"');
+        expect(autoEditHtml).not.toMatch(/<select\b/i);
+        expect(autoEditHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+
+        const manualEntry = makeState().ledgerEntries[1];
+        const manualEditHtml = renderEditLedgerModalHtml({
+            ...manualEntry,
+            accounts: makeState().accounts,
+            wallets: SAMPLE_SUMMARY.accountWallets,
+        });
+        expect(manualEditHtml).toContain("Banned account write-off");
+        expect(manualEditHtml).not.toContain("Auto-synced order entry");
+        expect(manualEditHtml).not.toMatch(/<select\b/i);
+
+        const patchPayload = buildEditLedgerPayload({
+            occurredAt: "2026-12-13T09:20",
+            type: "HIVE_SALE",
+            description: "Hive+ Rank -> Steve (edited)",
+            orderId: "ORD-123",
+            accountName: "__NONE__",
+            paymentChannel: "BANK",
+            cashIn: "80000",
+            cashOut: "0",
+            fxCurrency: "__NONE__",
+            fxIn: "0",
+            fxOut: "0",
+            minecoinsIn: "0",
+            minecoinsOut: "0",
+            tokensIn: "0",
+            tokensOut: "11",
+            capitalCostIdr: "21500",
+            buyer: "",
+            recipient: "Steve",
+            itemName: "Hive+ Rank",
+        });
+
+        expect(patchPayload).toEqual({
+            occurredAt: new Date("2026-12-13T09:20").toISOString(),
+            type: "HIVE_SALE",
+            description: "Hive+ Rank -> Steve (edited)",
+            orderId: "ORD-123",
+            accountName: null,
+            paymentChannel: "BANK",
+            cashIn: 80000,
+            cashOut: 0,
+            fxCurrency: null,
+            fxIn: 0,
+            fxOut: 0,
+            minecoinsIn: 0,
+            minecoinsOut: 0,
+            tokensIn: 0,
+            tokensOut: 11,
+            capitalCostIdr: 21500,
+            buyer: null,
+            recipient: "Steve",
+            itemName: "Hive+ Rank",
+        });
     });
 });

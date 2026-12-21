@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost } from "../api.js";
+import { apiDelete, apiGet, apiPatch, apiPost } from "../api.js";
 import {
     closeModal,
     esc,
@@ -12,6 +12,7 @@ import {
     renderCustomSwitch,
     renderPillGroup,
     showToast,
+    toLocalDateTimeInputValue,
     wireCustomSelects,
     wirePillGroup,
 } from "../components.js";
@@ -250,10 +251,15 @@ function buildDynamicAccountOptions(accounts = [], wallets = [], mode = "filter"
 function resolveOptionalOccurredAt(backdate) {
     const raw = String(backdate || "").trim();
     if (!raw) return undefined;
-    const isoCandidate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T12:00:00+07:00` : raw;
+    let isoCandidate = raw;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        isoCandidate = `${raw}T12:00:00+07:00`;
+    } else if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(:\d{2})?$/.test(raw)) {
+        isoCandidate = raw.replace(/\s+/, "T");
+    }
     const parsed = new Date(isoCandidate);
     if (Number.isNaN(parsed.getTime())) {
-        throw new Error("Invalid backdate selected");
+        throw new Error("Invalid date/time selected");
     }
     return parsed.toISOString();
 }
@@ -738,10 +744,13 @@ export function renderQuickLogModalHtml(draft) {
 
         <form id="ql-form" style="display:flex;flex-direction:column;gap:12px;">
           ${bodyHtml}
-          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
-            <span>Backdate Entry (optional — defaults to now)</span>
-            <input id="ql-backdate" type="date" class="field-input mono" value="${esc(draft.backdate ?? "")}" />
-          </label>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <label for="ql-backdate" style="font-size:12px;font-weight:700;">Date &amp; Time (optional — defaults to now)</label>
+              <button type="button" id="ql-set-now" class="btn btn-sm btn-ghost">Set Now</button>
+            </div>
+            <input id="ql-backdate" type="datetime-local" class="field-input mono" value="${esc(draft.backdate ?? "")}" />
+          </div>
           <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;">
             <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
             <button type="submit" id="ql-submit" class="btn btn-primary">Save Ledger Entry</button>
@@ -825,6 +834,13 @@ export function openQuickLogModal(ctx, defaultMode = "COIN_SALE") {
                     };
                     descEl.value = labels[val] || descEl.value;
                 }
+            });
+
+            panel.querySelector("#ql-set-now")?.addEventListener("click", () => {
+                const nowLocal = toLocalDateTimeInputValue(new Date().toISOString());
+                const inp = panel.querySelector("#ql-backdate");
+                if (inp) inp.value = nowLocal;
+                draft.backdate = nowLocal;
             });
 
             panel.querySelectorAll("[data-ql-mode]").forEach((btn) => {
@@ -921,6 +937,346 @@ export function openQuickLogModal(ctx, defaultMode = "COIN_SALE") {
     };
 
     mountBody();
+}
+
+const ALL_LEDGER_TYPE_OPTIONS = [
+    { value: "HIVE_SALE", label: "Hive Sale (Auto)" },
+    { value: "REFUND_REVERSAL", label: "Refund Reversal (Auto)" },
+    { value: "COIN_SALE", label: "Coin Sale" },
+    { value: "FX_DEPOSIT", label: "BRL / FX Deposit" },
+    { value: "MINECOIN_BUY", label: "Buy Minecoins" },
+    { value: "TOKEN_CONVERT", label: "Buy Tokens" },
+    { value: "GIVEAWAY", label: "Giveaway" },
+    { value: "OP_COST", label: "OP Cost" },
+    { value: "PRIVE", label: "Prive Withdrawal" },
+    { value: "CAPITAL_INJECTION", label: "Capital Injection" },
+    { value: "CASHBACK_INTEREST", label: "Cashback / Interest" },
+    { value: "BANK_ADJUSTMENT", label: "Bank Adjustment" },
+    { value: "TOKEN_WRITE_OFF", label: "Token Write-Off" },
+];
+
+const EDIT_CHANNEL_OPTIONS = [
+    { value: "__NONE__", label: "None / Unassigned" },
+    { value: "QRIS", label: "QRIS (GoPay Merchant)" },
+    { value: "BANK", label: "BANK (m-Banking)" },
+    { value: "DANA", label: "DANA (Historic)" },
+    { value: "GOPAY", label: "GoPay Wallet (Historic)" },
+];
+
+const FX_CURRENCY_OPTIONS = [
+    { value: "__NONE__", label: "None" },
+    { value: "BRL", label: "BRL (R$)" },
+    { value: "TRY", label: "TRY (Historic)" },
+];
+
+function cleanNullableText(value) {
+    const clean = String(value ?? "").trim();
+    if (!clean || clean === "__NONE__") {
+        return null;
+    }
+    return clean;
+}
+
+/**
+ * Builds the exact JSON payload expected by PATCH /api/admin/ledger/:id.
+ */
+export function buildEditLedgerPayload(values = {}) {
+    const description = String(values.description ?? "").trim();
+    if (!description) {
+        throw new Error("Description is required");
+    }
+
+    const occurredAt = resolveOptionalOccurredAt(values.occurredAt);
+    const rawType = String(values.type ?? "").trim().toUpperCase();
+    const rawChannel = String(values.paymentChannel ?? "").trim().toUpperCase();
+    const rawFxCurrency = String(values.fxCurrency ?? "").trim().toUpperCase();
+
+    return {
+        ...(occurredAt ? { occurredAt } : {}),
+        ...(rawType ? { type: rawType } : {}),
+        description,
+        orderId: cleanNullableText(values.orderId),
+        accountName: cleanAccountName(values.accountName),
+        paymentChannel: !rawChannel || rawChannel === "__NONE__" ? null : rawChannel,
+        cashIn: toInt(values.cashIn),
+        cashOut: toInt(values.cashOut),
+        fxCurrency: !rawFxCurrency || rawFxCurrency === "__NONE__" ? null : rawFxCurrency,
+        fxIn: toFloat(values.fxIn),
+        fxOut: toFloat(values.fxOut),
+        minecoinsIn: toInt(values.minecoinsIn),
+        minecoinsOut: toInt(values.minecoinsOut),
+        tokensIn: toInt(values.tokensIn),
+        tokensOut: toInt(values.tokensOut),
+        capitalCostIdr: toInt(values.capitalCostIdr),
+        buyer: cleanNullableText(values.buyer),
+        recipient: cleanNullableText(values.recipient),
+        itemName: cleanNullableText(values.itemName),
+    };
+}
+
+/**
+ * Pure HTML builder for the Edit Ledger Entry modal supporting both auto-synced and manual entries.
+ */
+export function renderEditLedgerModalHtml(draft = {}) {
+    const accountOpts = buildDynamicAccountOptions(draft.accounts || [], draft.wallets || [], "picker");
+    const currentAccount = cleanAccountName(draft.accountName);
+    if (currentAccount && !accountOpts.some((o) => o.value === currentAccount)) {
+        accountOpts.push({ value: currentAccount, label: currentAccount });
+    }
+    const selectedAccount = currentAccount || "__NONE__";
+    const selectedChannel = draft.paymentChannel ? String(draft.paymentChannel).toUpperCase() : "__NONE__";
+    const selectedFx = draft.fxCurrency ? String(draft.fxCurrency).toUpperCase() : "__NONE__";
+    const occurredAtLocal =
+        draft.occurredAtLocal !== undefined
+            ? draft.occurredAtLocal
+            : toLocalDateTimeInputValue(draft.occurredAt);
+    const isAutoOrder = AUTO_ORDER_TYPES.has(draft.type) && Boolean(draft.orderId);
+
+    return `
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:16px;font-weight:900;">Edit Ledger Entry</h3>
+            <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${esc(draft.orderId || draft.id || "")}</div>
+          </div>
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
+        </div>
+
+        ${
+            isAutoOrder
+                ? `<div class="recessed" style="padding:9px 12px;font-size:12px;color:var(--text-secondary);">
+                     <strong>Auto-synced order entry</strong> &mdash; changes update cash/assets and sync linked order COGS &amp; account without altering or deleting the order itself.
+                   </div>`
+                : ""
+        }
+
+        <form id="el-form" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="grid-2">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Entry Type</span>
+              ${renderCustomSelect({ id: "el-type", options: ALL_LEDGER_TYPE_OPTIONS, value: draft.type || "OP_COST", action: "el-set-type" })}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                <label for="el-occurred-at" style="font-size:12px;font-weight:700;">Date &amp; Time</label>
+                <button type="button" id="el-set-now" class="btn btn-sm btn-ghost">Now</button>
+              </div>
+              <input id="el-occurred-at" type="datetime-local" class="field-input mono" value="${esc(occurredAtLocal)}" />
+            </div>
+          </div>
+
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Description</span>
+            <input id="el-desc" type="text" class="field-input" value="${esc(draft.description ?? "")}" required />
+          </label>
+
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash In (Rp)</span>
+              <input id="el-cash-in" type="number" min="0" class="field-input mono" value="${esc(draft.cashIn ?? 0)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Cash Out (Rp)</span>
+              <input id="el-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 0)}" />
+            </label>
+          </div>
+
+          <div class="grid-3">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">FX Currency</span>
+              ${renderCustomSelect({ id: "el-fx-currency", options: FX_CURRENCY_OPTIONS, value: selectedFx, action: "el-set-fx-currency" })}
+            </div>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>FX In</span>
+              <input id="el-fx-in" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxIn ?? 0)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>FX Out</span>
+              <input id="el-fx-out" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxOut ?? 0)}" />
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Minecoins In</span>
+              <input id="el-mc-in" type="number" min="0" class="field-input mono" value="${esc(draft.minecoinsIn ?? 0)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Minecoins Out</span>
+              <input id="el-mc-out" type="number" min="0" class="field-input mono" value="${esc(draft.minecoinsOut ?? 0)}" />
+            </label>
+          </div>
+
+          <div class="grid-3">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Tokens In</span>
+              <input id="el-tok-in" type="number" min="0" class="field-input mono" value="${esc(draft.tokensIn ?? 0)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Tokens Out</span>
+              <input id="el-tok-out" type="number" min="0" class="field-input mono" value="${esc(draft.tokensOut ?? 0)}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>COGS / Capital (Rp)</span>
+              <input id="el-cap-cost" type="number" min="0" class="field-input mono" value="${esc(draft.capitalCostIdr ?? 0)}" />
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Account</span>
+              ${renderCustomSelect({ id: "el-account", options: accountOpts, value: selectedAccount, action: "el-set-account" })}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <span style="font-size:12px;font-weight:700;">Payment Channel</span>
+              ${renderCustomSelect({ id: "el-channel", options: EDIT_CHANNEL_OPTIONS, value: selectedChannel, action: "el-set-channel" })}
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Order ID (optional)</span>
+              <input id="el-order-id" type="text" class="field-input mono" value="${esc(draft.orderId ?? "")}" placeholder="e.g. ORD-..." />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Item Name (optional)</span>
+              <input id="el-item" type="text" class="field-input" value="${esc(draft.itemName ?? "")}" />
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Buyer (optional)</span>
+              <input id="el-buyer" type="text" class="field-input" value="${esc(draft.buyer ?? "")}" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Recipient (optional)</span>
+              <input id="el-recipient" type="text" class="field-input" value="${esc(draft.recipient ?? "")}" />
+            </label>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;">
+            <button type="button" id="el-delete" class="btn btn-danger">Delete</button>
+            <div style="display:flex;gap:8px;">
+              <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+              <button type="submit" id="el-submit" class="btn btn-primary">Save Changes</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    `;
+}
+
+function confirmDeleteLedgerEntry(ctx, entry, fallbackReload) {
+    const isAutoOrder = AUTO_ORDER_TYPES.has(entry.type) && Boolean(entry.orderId);
+    openConfirmModal({
+        title: isAutoOrder ? "Delete Auto-Synced Ledger Entry?" : "Delete Ledger Entry?",
+        message: isAutoOrder
+            ? `Removes "${entry.description}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances. The underlying order in the Orders tab stays intact.`
+            : `Removes "${entry.description}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances.`,
+        confirmLabel: "Delete Entry",
+        confirmTone: "btn-danger",
+        onConfirm: async () => {
+            await apiDelete(`/api/admin/ledger/${encodeURIComponent(entry.id)}`);
+            showToast("Ledger entry deleted", "info");
+            if (typeof ctx.refreshDashboardData === "function") {
+                await ctx.refreshDashboardData({ quiet: true });
+            } else if (typeof fallbackReload === "function") {
+                await fallbackReload();
+            }
+        },
+    });
+}
+
+/**
+ * Opens the interactive Edit modal for any live ledger entry (auto-synced or manual).
+ */
+export function openEditLedgerModal(ctx, entry, { onDeletedOrSaved } = {}) {
+    if (!entry) return;
+    const { state } = ctx;
+    const draft = {
+        ...entry,
+        accounts: state.accounts || [],
+        wallets: state.financeSummary?.accountWallets || [],
+        type: entry.type || "OP_COST",
+        accountName: entry.accountName || "__NONE__",
+        paymentChannel: entry.paymentChannel || "__NONE__",
+        fxCurrency: entry.fxCurrency || "__NONE__",
+        occurredAtLocal: toLocalDateTimeInputValue(entry.occurredAt),
+    };
+
+    const html = renderEditLedgerModalHtml(draft);
+    openModal(html, (panel) => {
+        const cleanupSelects = wireCustomSelects(panel, (act, val) => {
+            if (act === "el-set-type") draft.type = val;
+            if (act === "el-set-account") draft.accountName = val;
+            if (act === "el-set-channel") draft.paymentChannel = val;
+            if (act === "el-set-fx-currency") draft.fxCurrency = val;
+        });
+
+        panel.querySelector("#el-set-now")?.addEventListener("click", () => {
+            const nowLocal = toLocalDateTimeInputValue(new Date().toISOString());
+            const inp = panel.querySelector("#el-occurred-at");
+            if (inp) inp.value = nowLocal;
+            draft.occurredAtLocal = nowLocal;
+        });
+
+        panel.querySelector("#el-delete")?.addEventListener("click", () => {
+            closeModal();
+            confirmDeleteLedgerEntry(ctx, entry, onDeletedOrSaved);
+        });
+
+        const form = panel.querySelector("#el-form");
+        const submitBtn = panel.querySelector("#el-submit");
+        form?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const val = (id) => panel.querySelector(id)?.value ?? "";
+            let payload;
+            try {
+                payload = buildEditLedgerPayload({
+                    occurredAt: val("#el-occurred-at"),
+                    type: draft.type,
+                    description: val("#el-desc"),
+                    orderId: val("#el-order-id"),
+                    accountName: draft.accountName,
+                    paymentChannel: draft.paymentChannel,
+                    cashIn: val("#el-cash-in"),
+                    cashOut: val("#el-cash-out"),
+                    fxCurrency: draft.fxCurrency,
+                    fxIn: val("#el-fx-in"),
+                    fxOut: val("#el-fx-out"),
+                    minecoinsIn: val("#el-mc-in"),
+                    minecoinsOut: val("#el-mc-out"),
+                    tokensIn: val("#el-tok-in"),
+                    tokensOut: val("#el-tok-out"),
+                    capitalCostIdr: val("#el-cap-cost"),
+                    buyer: val("#el-buyer"),
+                    recipient: val("#el-recipient"),
+                    itemName: val("#el-item"),
+                });
+            } catch (err) {
+                showToast(err?.message || "Invalid input", "error");
+                return;
+            }
+
+            if (submitBtn) submitBtn.disabled = true;
+            try {
+                await apiPatch(`/api/admin/ledger/${encodeURIComponent(entry.id)}`, payload);
+                closeModal();
+                showToast("Ledger entry updated", "success");
+                if (typeof ctx.refreshDashboardData === "function") {
+                    await ctx.refreshDashboardData({ quiet: true });
+                } else if (typeof onDeletedOrSaved === "function") {
+                    await onDeletedOrSaved();
+                }
+            } catch (err) {
+                showToast(err?.message || "Failed updating ledger entry", "error");
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+
+        return cleanupSelects;
+    });
 }
 
 /**
@@ -1194,13 +1550,14 @@ function renderLedgerRowsHtml(entries, { readOnly = false } = {}) {
             const isTry = entry.fxCurrency === "TRY" && fxDiff !== 0;
             const isBrl = entry.fxCurrency === "BRL" && fxDiff !== 0;
             const typeMeta = ENTRY_TYPE_BADGE[entry.type] || { label: entry.type, cls: "badge-muted" };
-            const isAutoOrder = readOnly || (AUTO_ORDER_TYPES.has(entry.type) && Boolean(entry.orderId));
+            const isAutoOrder = !readOnly && AUTO_ORDER_TYPES.has(entry.type) && Boolean(entry.orderId);
 
             return `
               <tr>
                 <td style="font-family:var(--font-sans);min-width:220px;">
                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                     <span class="badge ${typeMeta.cls}">${esc(typeMeta.label)}</span>
+                    ${isAutoOrder ? `<span class="badge badge-muted">Auto</span>` : ""}
                     ${entry.orderId ? `<strong class="mono" style="font-size:12px;">${esc(entry.orderId)}</strong>` : ""}
                     ${isTry ? `<span class="badge badge-muted">TRY &middot; Hist</span>` : ""}
                     ${isBrl ? `<span class="badge badge-success">BRL</span>` : ""}
@@ -1231,9 +1588,10 @@ function renderLedgerRowsHtml(entries, { readOnly = false } = {}) {
                   ${
                       readOnly
                           ? `<span style="font-size:11px;color:var(--text-muted);">Historic</span>`
-                          : isAutoOrder
-                          ? `<span style="font-size:11px;color:var(--text-muted);">Auto</span>`
-                          : `<button type="button" data-ledger-del="${esc(entry.id)}" class="btn btn-sm btn-danger" title="Delete manual entry">Del</button>`
+                          : `<div style="display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;">
+                               <button type="button" data-ledger-edit="${esc(entry.id)}" class="btn btn-sm btn-secondary" title="Edit ledger entry">Edit</button>
+                               <button type="button" data-ledger-del="${esc(entry.id)}" class="btn btn-sm btn-danger" title="Delete ledger entry">Del</button>
+                             </div>`
                   }
                 </td>
               </tr>
@@ -1608,26 +1966,21 @@ export function bindLedgerView(rootEl, ctx) {
         }
     });
 
+    viewRoot.querySelectorAll("[data-ledger-edit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-ledger-edit");
+            const entry = (ctx.state.ledgerEntries || []).find((e) => e.id === id);
+            if (!entry) return;
+            openEditLedgerModal(ctx, entry, { onDeletedOrSaved: reloadLedger });
+        });
+    });
+
     viewRoot.querySelectorAll("[data-ledger-del]").forEach((btn) => {
         btn.addEventListener("click", () => {
             const id = btn.getAttribute("data-ledger-del");
             const entry = (ctx.state.ledgerEntries || []).find((e) => e.id === id);
             if (!entry) return;
-            openConfirmModal({
-                title: "Delete Manual Ledger Entry?",
-                message: `Removes "${entry.description}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances.`,
-                confirmLabel: "Delete Entry",
-                confirmTone: "btn-danger",
-                onConfirm: async () => {
-                    await apiDelete(`/api/admin/ledger/${encodeURIComponent(id)}`);
-                    showToast("Ledger entry deleted", "info");
-                    if (typeof ctx.refreshDashboardData === "function") {
-                        await ctx.refreshDashboardData({ quiet: true });
-                    } else {
-                        await reloadLedger();
-                    }
-                },
-            });
+            confirmDeleteLedgerEntry(ctx, entry, reloadLedger);
         });
     });
 
