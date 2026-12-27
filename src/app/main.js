@@ -55,6 +55,7 @@ const state = {
         eventName: "Hive Event Sale",
         discountPercent: 33,
         itemNames: [],
+        itemDisplayPrices: {},
         updatedAt: null,
     },
     hiveSaleSearch: "",

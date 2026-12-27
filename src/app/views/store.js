@@ -1280,15 +1280,18 @@ function renderHiveEventSaleCard(state) {
         eventName: "Hive Event Sale",
         discountPercent: 33,
         itemNames: [],
+        itemDisplayPrices: {},
         updatedAt: null,
     };
     const selectedNames = Array.isArray(hs.itemNames) ? hs.itemNames : [];
+    const displayPrices = hs.itemDisplayPrices && typeof hs.itemDisplayPrices === "object" ? hs.itemDisplayPrices : {};
     const selectedSet = new Set(selectedNames.map((n) => String(n).toLowerCase()));
     const activeItems = (Array.isArray(state.adminHiveItems) && state.adminHiveItems.length > 0
         ? state.adminHiveItems.filter((it) => it.active)
         : Array.isArray(state.catalogItems)
         ? state.catalogItems
         : []);
+    const itemByLower = new Map(activeItems.map((it) => [String(it.name || "").toLowerCase(), it]));
     const searchQ = String(state.hiveSaleSearch || "").trim().toLowerCase();
     const filteredItems = searchQ
         ? activeItems.filter((it) => String(it.name || "").toLowerCase().includes(searchQ))
@@ -1296,19 +1299,20 @@ function renderHiveEventSaleCard(state) {
 
     const eventPresets = ["Hive Christmas Sale", "Block Friday Sale", "Hive Summer Sale", "Hive Halloween Sale"];
     const pctPresets = [20, 25, 33, 50];
+    const salePct = Math.max(0, Math.min(80, Math.round(Number(hs.discountPercent) || 0)));
 
     return `
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3 style="margin:0;font-size:15px;font-weight:800;">The Hive Event Sale (Diskon Item Pilihan)</h3>
-              <span class="badge ${hs.enabled && hs.discountPercent > 0 && selectedNames.length > 0 ? "badge-warning" : "badge-muted"}">
-                ${hs.enabled && hs.discountPercent > 0 && selectedNames.length > 0 ? `LIVE · -${hs.discountPercent}% (${selectedNames.length} item)` : "OFF"}
+              <h3 style="margin:0;font-size:15px;font-weight:800;">The Hive Event Sale (Display Harga Normal &amp; Diskon Event)</h3>
+              <span class="badge ${hs.enabled && selectedNames.length > 0 ? "badge-warning" : "badge-muted"}">
+                ${hs.enabled && selectedNames.length > 0 ? `LIVE · -${salePct}% (${selectedNames.length} item)` : "OFF"}
               </span>
             </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-              Menjaga harga asli The Hive tetap tampil, lalu menampilkan potongan Event The Hive sebelum Diskon Zwush Store.
+              Khusus tampilan frontend saja (harga asli backend/QRIS tetap 100% dari token hasil sync gibot, mis. 7 tok / 15 tok).
             </div>
           </div>
           ${renderCustomSwitch({
@@ -1336,14 +1340,14 @@ function renderHiveEventSaleCard(state) {
 
           <div style="display:flex;flex-direction:column;gap:6px;">
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
-              <span>Diskon Event The Hive (%)</span>
-              <input id="input-hive-sale-pct" type="number" min="0" max="80" class="field-input mono" value="${Number(hs.discountPercent) || 0}" />
+              <span>Default Diskon Event The Hive (%)</span>
+              <input id="input-hive-sale-pct" type="number" min="0" max="80" class="field-input mono" value="${salePct}" />
             </label>
             <div style="display:flex;flex-wrap:wrap;gap:6px;">
               ${pctPresets
                   .map(
                       (pct) =>
-                          `<button type="button" data-hive-sale-preset-pct="${pct}" class="btn btn-sm ${Number(hs.discountPercent) === pct ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 10px;">-${pct}%</button>`
+                          `<button type="button" data-hive-sale-preset-pct="${pct}" class="btn btn-sm ${salePct === pct ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 10px;">-${pct}%</button>`
                   )
                   .join("")}
             </div>
@@ -1352,7 +1356,7 @@ function renderHiveEventSaleCard(state) {
 
         <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-            <strong style="font-size:12.5px;">Item yang Mendapat Diskon Event (${selectedNames.length} dipilih)</strong>
+            <strong style="font-size:12.5px;">Item Terpilih &amp; Custom Harga Normal Display (${selectedNames.length} item)</strong>
             <div style="display:flex;flex-wrap:wrap;gap:6px;">
               <button type="button" id="btn-hive-sale-select-ranks" class="btn btn-sm btn-secondary" style="font-size:11px;">+ Semua Rank</button>
               <button type="button" id="btn-hive-sale-clear-items" class="btn btn-sm btn-ghost" style="font-size:11px;">Hapus Pilihan</button>
@@ -1361,12 +1365,50 @@ function renderHiveEventSaleCard(state) {
 
           ${
               selectedNames.length > 0
-                  ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">
+                  ? `<div style="display:flex;flex-direction:column;gap:8px;">
                        ${selectedNames
-                           .map(
-                               (name) =>
-                                   `<button type="button" data-hive-sale-toggle-item="${esc(name)}" class="btn btn-sm btn-primary" style="font-size:11px;padding:4px 10px;">⚡ ${esc(name)} &times;</button>`
-                           )
+                           .map((name) => {
+                               const matched = itemByLower.get(String(name).toLowerCase()) || null;
+                               const syncedTok = matched?.tokenCost ?? null;
+                               const syncedOfficial = Number(matched?.originalPrice) || 0;
+                               const realSellPrice = Number(matched?.rupiahPrice) || 0;
+                               const autoNormalIdr =
+                                   syncedOfficial > 0 && salePct > 0 && salePct < 80
+                                       ? Math.round((syncedOfficial / (1 - salePct / 100)) / 1000) * 1000
+                                       : syncedOfficial;
+                               const customVal =
+                                   displayPrices[name] ??
+                                   displayPrices[
+                                       Object.keys(displayPrices).find((k) => k.toLowerCase() === name.toLowerCase()) || ""
+                                   ] ??
+                                   "";
+                               return `
+                                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border);">
+                                   <div style="min-width:160px;flex:1;">
+                                     <div style="font-size:12.5px;font-weight:800;">⚡ ${esc(name)}</div>
+                                     <div style="font-size:11px;color:var(--text-muted);" class="mono">
+                                       ${syncedTok !== null ? `Synced: ${syncedTok} tok · ` : ""}${realSellPrice > 0 ? `Real Zwush: ${fmtRp(realSellPrice)}` : "Real price from backend"}
+                                     </div>
+                                   </div>
+                                   <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                     <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);">
+                                       <span>Harga Normal (Rp):</span>
+                                       <input
+                                         type="number"
+                                         min="0"
+                                         step="1000"
+                                         data-hive-sale-item-price="${esc(name)}"
+                                         class="field-input mono"
+                                         style="width:130px;padding:5px 8px;font-size:12px;"
+                                         value="${customVal !== "" && Number(customVal) > 0 ? Number(customVal) : ""}"
+                                         placeholder="${autoNormalIdr > 0 ? `Auto ${autoNormalIdr}` : "Auto"}"
+                                       />
+                                     </label>
+                                     <button type="button" data-hive-sale-toggle-item="${esc(name)}" class="btn btn-sm btn-ghost" style="padding:4px 8px;color:var(--danger);">&times;</button>
+                                   </div>
+                                 </div>
+                               `;
+                           })
                            .join("")}
                      </div>`
                   : `<div style="font-size:12px;color:var(--text-muted);">Belum ada item dipilih. Klik "+ Semua Rank" atau pilih item dari daftar di bawah.</div>`
@@ -1397,7 +1439,7 @@ function renderHiveEventSaleCard(state) {
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <span style="font-size:11.5px;color:var(--text-muted);">
-            Urutan di checkout: Harga Asli → Diskon ${esc(hs.eventName || "Event")} (-${Number(hs.discountPercent) || 0}%) → Diskon Zwush Store (-${Number(state.globalDiscount) || 0}%) → Voucher.
+            Kosongkan Harga Normal untuk hitung otomatis dari % event. Harga jual asli QRIS tetap dari backend (tidak pernah diubah).
           </span>
           <button type="button" id="btn-save-hive-sale" class="btn btn-sm btn-primary">Simpan Diskon Event</button>
         </div>
@@ -2648,8 +2690,12 @@ export function bindStoreView(rootEl, ctx) {
                 eventName: "Hive Event Sale",
                 discountPercent: 33,
                 itemNames: [],
+                itemDisplayPrices: {},
                 updatedAt: null,
             };
+        }
+        if (!ctx.state.hiveEventSale.itemDisplayPrices || typeof ctx.state.hiveEventSale.itemDisplayPrices !== "object") {
+            ctx.state.hiveEventSale.itemDisplayPrices = {};
         }
         return ctx.state.hiveEventSale;
     };
@@ -2697,6 +2743,20 @@ export function bindStoreView(rootEl, ctx) {
         }
     });
 
+    viewRoot.querySelectorAll("[data-hive-sale-item-price]").forEach((input) => {
+        input.addEventListener("input", (e) => {
+            const name = input.getAttribute("data-hive-sale-item-price") || "";
+            if (!name) return;
+            const draft = ensureHiveSaleDraft();
+            const num = Math.round(Number(e.target.value) || 0);
+            if (num >= 1000) {
+                draft.itemDisplayPrices[name] = num;
+            } else {
+                delete draft.itemDisplayPrices[name];
+            }
+        });
+    });
+
     viewRoot.querySelector("#btn-hive-sale-select-ranks")?.addEventListener("click", () => {
         const draft = ensureHiveSaleDraft();
         const source =
@@ -2719,7 +2779,9 @@ export function bindStoreView(rootEl, ctx) {
     });
 
     viewRoot.querySelector("#btn-hive-sale-clear-items")?.addEventListener("click", () => {
-        ensureHiveSaleDraft().itemNames = [];
+        const draft = ensureHiveSaleDraft();
+        draft.itemNames = [];
+        draft.itemDisplayPrices = {};
         ctx.render();
     });
 
@@ -2732,6 +2794,7 @@ export function bindStoreView(rootEl, ctx) {
             const idx = list.findIndex((x) => x.toLowerCase() === name.toLowerCase());
             if (idx >= 0) {
                 list.splice(idx, 1);
+                delete draft.itemDisplayPrices[name];
             } else {
                 list.push(name);
             }
@@ -2748,6 +2811,14 @@ export function bindStoreView(rootEl, ctx) {
             0,
             Math.min(80, Math.round(Number(viewRoot.querySelector("#input-hive-sale-pct")?.value ?? draft.discountPercent) || 0))
         );
+        const cleanDisplayPrices = {};
+        viewRoot.querySelectorAll("[data-hive-sale-item-price]").forEach((inp) => {
+            const nm = inp.getAttribute("data-hive-sale-item-price") || "";
+            const val = Math.round(Number(inp.value) || 0);
+            if (nm && val >= 1000) {
+                cleanDisplayPrices[nm] = val;
+            }
+        });
         btn.disabled = true;
         try {
             const res = await apiPost("/api/admin/hive-sale", {
@@ -2755,11 +2826,13 @@ export function bindStoreView(rootEl, ctx) {
                 eventName: eventName || "Hive Event Sale",
                 discountPercent,
                 itemNames: Array.isArray(draft.itemNames) ? draft.itemNames : [],
+                itemDisplayPrices: cleanDisplayPrices,
             });
             ctx.state.hiveEventSale = res.hiveSale || {
                 ...draft,
                 eventName,
                 discountPercent,
+                itemDisplayPrices: cleanDisplayPrices,
             };
             showToast(
                 ctx.state.hiveEventSale.enabled
