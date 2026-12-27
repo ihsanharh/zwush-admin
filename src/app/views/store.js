@@ -286,10 +286,16 @@ export async function loadStoreData(ctx) {
     }
     if (mcRes.status === "fulfilled") {
         state.minecoinProducts = Array.isArray(mcRes.value.products) ? mcRes.value.products : [];
+        state.minecoinsError = null;
+    } else {
+        state.minecoinsError = mcRes.reason?.message || "Failed loading Minecoins catalog";
     }
     if (hiveAdminRes.status === "fulfilled") {
         state.adminHiveItems = Array.isArray(hiveAdminRes.value.items) ? hiveAdminRes.value.items : [];
         state.adminHiveSummary = hiveAdminRes.value.summary || null;
+        state.adminHiveError = null;
+    } else {
+        state.adminHiveError = hiveAdminRes.reason?.message || "Failed loading Hive catalog";
     }
 }
 
@@ -996,7 +1002,11 @@ function renderMinecoinsManagerCard(state) {
         </div>
 
         ${
-            products.length === 0
+            state.minecoinsError
+                ? `<div style="padding:11px 12px;border-radius:12px;background:var(--danger-soft);color:var(--danger);font-size:12px;font-weight:600;">
+                     ${esc(state.minecoinsError)} — pastikan container <span class="mono">zwush-core</span> di VPS sudah ter-update.
+                   </div>`
+                : products.length === 0
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
                      No custom Minecoins products yet. Buyers see <strong>"Belum tersedia"</strong> until you add at least one product here.
                    </div>`
@@ -1120,7 +1130,11 @@ function renderHiveCatalogArchiveCard(state) {
         </div>
 
         ${
-            visible.length === 0
+            state.adminHiveError
+                ? `<div style="padding:11px 12px;border-radius:12px;background:var(--danger-soft);color:var(--danger);font-size:12px;font-weight:600;">
+                     ${esc(state.adminHiveError)} — pastikan container <span class="mono">zwush-core</span> di VPS sudah ter-update.
+                   </div>`
+                : visible.length === 0
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
                      No Hive items match this filter.
                    </div>`
