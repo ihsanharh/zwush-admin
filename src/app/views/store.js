@@ -212,19 +212,35 @@ async function detectLocalPushEndpoint() {
  * Loads Store & Settings data (accounts, maintenance, discount, vouchers, banners, featured, catalog, push).
  */
 export async function loadStoreData(ctx) {
-    const [accRes, maintRes, discRes, vouchRes, banRes, featRes, catRes, vapidRes, subsRes, localEndpoint] =
-        await Promise.allSettled([
-            apiGet("/api/accounts?includeArchived=true"),
-            apiGet("/api/admin/maintenance"),
-            apiGet("/api/vouchers/status"),
-            apiGet("/api/vouchers"),
-            apiGet("/api/banners/admin"),
-            apiGet("/api/featured"),
-            apiGet("/api/catalog"),
-            apiGet("/api/admin/push/vapid-public-key"),
-            apiGet("/api/admin/push/subscriptions"),
-            detectLocalPushEndpoint(),
-        ]);
+    const [
+        accRes,
+        maintRes,
+        discRes,
+        vouchRes,
+        banRes,
+        featRes,
+        catRes,
+        vapidRes,
+        subsRes,
+        localEndpoint,
+        themeRes,
+        mcRes,
+        hiveAdminRes,
+    ] = await Promise.allSettled([
+        apiGet("/api/accounts?includeArchived=true"),
+        apiGet("/api/admin/maintenance"),
+        apiGet("/api/vouchers/status"),
+        apiGet("/api/vouchers"),
+        apiGet("/api/banners/admin"),
+        apiGet("/api/featured"),
+        apiGet("/api/catalog"),
+        apiGet("/api/admin/push/vapid-public-key"),
+        apiGet("/api/admin/push/subscriptions"),
+        detectLocalPushEndpoint(),
+        apiGet("/api/admin/theme"),
+        apiGet("/api/admin/catalog/minecoins"),
+        apiGet("/api/admin/catalog/hive"),
+    ]);
 
     const { state } = ctx;
     if (accRes.status === "fulfilled") {
@@ -264,6 +280,16 @@ export async function loadStoreData(ctx) {
     }
     if (localEndpoint.status === "fulfilled") {
         state.localPushEndpoint = localEndpoint.value;
+    }
+    if (themeRes.status === "fulfilled") {
+        state.storefrontTheme = themeRes.value.theme || { event: "default", fxEnabled: true, updatedAt: null };
+    }
+    if (mcRes.status === "fulfilled") {
+        state.minecoinProducts = Array.isArray(mcRes.value.products) ? mcRes.value.products : [];
+    }
+    if (hiveAdminRes.status === "fulfilled") {
+        state.adminHiveItems = Array.isArray(hiveAdminRes.value.items) ? hiveAdminRes.value.items : [];
+        state.adminHiveSummary = hiveAdminRes.value.summary || null;
     }
 }
 
@@ -859,6 +885,301 @@ function renderSecurityAndPushCards(state) {
     `;
 }
 
+const STOREFRONT_SEASONAL_THEMES = [
+    {
+        value: "default",
+        label: "Default",
+        icon: "🐝",
+        desc: "Dark Charcoal + Hive Gold",
+        swatch: "linear-gradient(90deg, #1A1D24 0%, #FECD35 55%, #16A34A 100%)",
+    },
+    {
+        value: "christmas",
+        label: "Natal",
+        icon: "❄",
+        desc: "Salju, Fairy Lights & Pohon Natal",
+        swatch: "linear-gradient(90deg, #DC2626 0%, #FECD35 35%, #16A34A 68%, #38BDF8 100%)",
+    },
+    {
+        value: "summer",
+        label: "Summer",
+        icon: "☀",
+        desc: "Matahari Voxel, Palem & Tropis",
+        swatch: "linear-gradient(90deg, #F59E0B 0%, #FDE047 50%, #06B6D4 100%)",
+    },
+    {
+        value: "halloween",
+        label: "Halloween",
+        icon: "🎃",
+        desc: "Labu, Bulan, Kelelawar & Jaring",
+        swatch: "linear-gradient(90deg, #9333EA 0%, #F97316 50%, #FECD35 100%)",
+    },
+];
+
+function availabilityBadgeHtml(status) {
+    const normalized = String(status || "AVAILABLE").toUpperCase();
+    if (normalized === "AVAILABLE") return `<span class="badge badge-success">AVAILABLE</span>`;
+    if (normalized === "EXPIRED") return `<span class="badge badge-warning">EXPIRED</span>`;
+    if (normalized === "SOLD_OUT") return `<span class="badge badge-danger">SOLD OUT</span>`;
+    return `<span class="badge badge-muted">HIDDEN</span>`;
+}
+
+function renderStorefrontThemeCard(state) {
+    const cfg = state.storefrontTheme || { event: "default", fxEnabled: true, updatedAt: null };
+    const activeEvent = String(cfg.event || "default").toLowerCase();
+    const fxEnabled = cfg.fxEnabled !== false;
+
+    return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Storefront Seasonal Theme (zwush.store)</h3>
+            <div style="font-size:12px;color:var(--text-muted);">
+              Controls live seasonal decorations &amp; particle effects for all visitors via <span class="mono">/api/theme/config</span>
+            </div>
+          </div>
+          <span class="badge badge-accent mono">${esc(activeEvent.toUpperCase())}</span>
+        </div>
+
+        <div class="theme-grid">
+          ${STOREFRONT_SEASONAL_THEMES.map((t) => {
+              const selected = activeEvent === t.value;
+              return `
+                <button
+                  type="button"
+                  data-sf-theme-event="${esc(t.value)}"
+                  class="theme-option-card ${selected ? "is-selected" : ""}"
+                  aria-pressed="${selected ? "true" : "false"}"
+                >
+                  <span class="theme-swatch-bar" style="background:${t.swatch};"></span>
+                  <div style="display:flex;align-items:center;gap:6px;width:100%;justify-content:space-between;">
+                    <strong style="font-size:13px;">${t.icon} ${esc(t.label)}</strong>
+                    ${selected ? `<span class="badge badge-success" style="padding:1px 6px;font-size:10px;">LIVE</span>` : ""}
+                  </div>
+                  <div style="font-size:11px;color:var(--text-muted);line-height:1.35;">${esc(t.desc)}</div>
+                </button>
+              `;
+          }).join("")}
+        </div>
+
+        <div class="recessed" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div style="font-size:13px;font-weight:700;">Seasonal Particle FX (Adaptive 1GB RAM)</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">
+              ${fxEnabled ? "Enabled — automatically scales down on low-RAM phones" : "Disabled — static seasonal decor only"}
+            </div>
+          </div>
+          ${renderCustomSwitch({
+              id: "switch-sf-theme-fx",
+              checked: fxEnabled,
+              label: "Enable Storefront Particle Effects",
+          })}
+        </div>
+      </div>
+    `;
+}
+
+function renderMinecoinsManagerCard(state) {
+    const products = Array.isArray(state.minecoinProducts) ? state.minecoinProducts : [];
+    const activeCount = products.filter((p) => p.active && p.availabilityStatus === "AVAILABLE").length;
+
+    return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Custom Minecoins Catalog</h3>
+            <div style="font-size:12px;color:var(--text-muted);">
+              ${products.length} product(s) configured &middot; ${activeCount} live on <span class="mono">Top Up Minecoins</span>
+            </div>
+          </div>
+          <button type="button" id="btn-new-minecoin" class="btn btn-sm btn-primary">+ New Minecoins</button>
+        </div>
+
+        ${
+            products.length === 0
+                ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
+                     No custom Minecoins products yet. Buyers see <strong>"Belum tersedia"</strong> until you add at least one product here.
+                   </div>`
+                : `<div style="display:flex;flex-direction:column;gap:8px;">
+                    ${products
+                        .map((p) => {
+                            const hasDiscount = p.originalPrice > p.rupiahPrice && p.originalPrice > 0;
+                            return `
+                              <div class="recessed" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+                                  <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                                    ${
+                                        p.resolvedImageUrl
+                                            ? `<img src="${esc(p.resolvedImageUrl)}" alt="${esc(p.name)}" style="width:52px;height:38px;object-fit:cover;border-radius:8px;border:1px solid var(--border);flex-shrink:0;" />`
+                                            : `<div style="width:52px;height:38px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;">🪙</div>`
+                                    }
+                                    <div style="min-width:0;">
+                                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                        <strong style="font-size:13px;">${esc(p.name)}</strong>
+                                        ${p.badge ? `<span class="badge badge-accent">${esc(p.badge)}</span>` : ""}
+                                        ${availabilityBadgeHtml(p.availabilityStatus)}
+                                        <span class="badge badge-muted mono">#${p.sortOrder}</span>
+                                      </div>
+                                      <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
+                                        <span class="mono">${fmtNum(p.minecoinAmount)} MC</span> &middot;
+                                        <strong class="mono" style="color:var(--success);">${fmtRp(p.rupiahPrice)}</strong>
+                                        ${hasDiscount ? `<span class="mono" style="text-decoration:line-through;opacity:0.7;margin-left:4px;">${fmtRp(p.originalPrice)}</span>` : ""}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                                    ${renderCustomSwitch({
+                                        checked: Boolean(p.active && p.availabilityStatus === "AVAILABLE"),
+                                        label: `Toggle Minecoins ${p.name}`,
+                                        action: "toggle-minecoin",
+                                        extraAttr: `data-mc-id="${esc(p.id)}"`,
+                                    })}
+                                    <button type="button" data-mc-edit="${esc(p.id)}" class="btn btn-sm btn-secondary">Edit</button>
+                                    <button type="button" data-mc-del="${esc(p.id)}" class="btn btn-sm btn-danger">&times;</button>
+                                  </div>
+                                </div>
+                              </div>
+                            `;
+                        })
+                        .join("")}
+                   </div>`
+        }
+      </div>
+    `;
+}
+
+function renderHiveCatalogArchiveCard(state) {
+    const allItems = Array.isArray(state.adminHiveItems) ? state.adminHiveItems : [];
+    const summary = state.adminHiveSummary || {
+        total: allItems.length,
+        active: allItems.filter((i) => i.active && i.availabilityStatus === "AVAILABLE").length,
+        expired: allItems.filter((i) => i.availabilityStatus === "EXPIRED").length,
+        soldOut: allItems.filter((i) => i.availabilityStatus === "SOLD_OUT").length,
+        hidden: allItems.filter((i) => i.availabilityStatus === "HIDDEN").length,
+        customized: allItems.filter((i) => i.hasCustomImage || i.customName || i.customCategory || i.customNote).length,
+    };
+
+    const filter = state.hiveCatalogFilter || "ALL";
+    const query = String(state.hiveCatalogSearch || "").trim().toLowerCase();
+    const limit = Number(state.hiveCatalogLimit) || 24;
+
+    const filtered = allItems.filter((item) => {
+        if (filter === "AVAILABLE" && !(item.active && item.availabilityStatus === "AVAILABLE")) return false;
+        if (filter === "EXPIRED" && item.availabilityStatus !== "EXPIRED") return false;
+        if (filter === "SOLD_OUT" && item.availabilityStatus !== "SOLD_OUT") return false;
+        if (filter === "HIDDEN" && item.availabilityStatus !== "HIDDEN") return false;
+        if (filter === "CUSTOMIZED" && !(item.hasCustomImage || item.customName || item.customCategory || item.customNote)) {
+            return false;
+        }
+        if (query) {
+            const hay = `${item.name} ${item.displayName || ""} ${item.category} ${item.effectiveCategory || ""} ${item.customNote || ""}`.toLowerCase();
+            if (!hay.includes(query)) return false;
+        }
+        return true;
+    });
+
+    const visible = filtered.slice(0, limit);
+    const filterOpts = [
+        { value: "ALL", label: `All (${summary.total})` },
+        { value: "AVAILABLE", label: `Live (${summary.active})` },
+        { value: "EXPIRED", label: `Expired (${summary.expired})` },
+        { value: "SOLD_OUT", label: `Sold Out (${summary.soldOut})` },
+        { value: "HIDDEN", label: `Hidden (${summary.hidden})` },
+        { value: "CUSTOMIZED", label: `Customized (${summary.customized})` },
+    ];
+
+    return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Hive Catalog Archive &amp; Item Customizer</h3>
+            <div style="font-size:12px;color:var(--text-muted);">
+              Removed Hive items stay archived as <strong>EXPIRED</strong> (hidden on storefront, kept for documentation). Customize images, names, or status safely across syncs.
+            </div>
+          </div>
+          <span class="badge badge-muted mono">${filtered.length} shown</span>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input
+            id="input-hive-catalog-search"
+            type="search"
+            class="field-input"
+            value="${esc(state.hiveCatalogSearch || "")}"
+            placeholder="Search Hive item name, category, or note..."
+            style="flex:1;min-width:200px;"
+          />
+        </div>
+
+        <div style="overflow-x:auto;" class="no-scrollbar">
+          ${renderPillGroup({
+              options: filterOpts,
+              value: filter,
+              action: "hive-cat-filter",
+          })}
+        </div>
+
+        ${
+            visible.length === 0
+                ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
+                     No Hive items match this filter.
+                   </div>`
+                : `<div style="display:flex;flex-direction:column;gap:8px;">
+                    ${visible
+                        .map((item) => {
+                            const hasOverride = Boolean(item.hasCustomImage || item.customName || item.customCategory || item.customNote);
+                            return `
+                              <div class="recessed" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;${!item.active ? "opacity:0.84;" : ""}">
+                                <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                                  ${
+                                      item.resolvedImageUrl
+                                          ? `<img src="${esc(item.resolvedImageUrl)}" alt="${esc(item.displayName)}" style="width:52px;height:38px;object-fit:cover;border-radius:8px;border:1px solid var(--border);flex-shrink:0;" />`
+                                          : `<div style="width:52px;height:38px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0;">🐝</div>`
+                                  }
+                                  <div style="min-width:0;">
+                                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                      <strong style="font-size:13px;">${esc(item.displayName)}</strong>
+                                      ${availabilityBadgeHtml(item.availabilityStatus)}
+                                      ${hasOverride ? `<span class="badge badge-accent">CUSTOM</span>` : ""}
+                                    </div>
+                                    <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
+                                      ${item.customName ? `<span class="mono">Hive: ${esc(item.name)}</span> &middot; ` : ""}
+                                      <span>${esc(item.effectiveCategory)}</span> &middot;
+                                      <span class="mono">${fmtNum(item.tokenCost)} tok</span> &middot;
+                                      <span class="mono">${fmtRp(item.rupiahPrice)}</span>
+                                      ${item.soldCount > 0 ? ` &middot; ${fmtNum(item.soldCount)} sold` : ""}
+                                    </div>
+                                    ${
+                                        item.deactivatedAt && item.availabilityStatus === "EXPIRED"
+                                            ? `<div style="font-size:11px;color:var(--warning);margin-top:2px;">Archived ${esc(fmtDateTime(item.deactivatedAt))}</div>`
+                                            : ""
+                                    }
+                                    ${
+                                        item.customNote
+                                            ? `<div style="font-size:11px;color:var(--text-secondary);margin-top:2px;">Note: ${esc(item.customNote)}</div>`
+                                            : ""
+                                    }
+                                  </div>
+                                </div>
+                                <button type="button" data-hive-item-edit="${esc(item.id)}" class="btn btn-sm btn-secondary" style="flex-shrink:0;">Customize</button>
+                              </div>
+                            `;
+                        })
+                        .join("")}
+                   </div>`
+        }
+
+        ${
+            filtered.length > visible.length
+                ? `<button type="button" id="btn-hive-catalog-more" class="btn btn-sm btn-secondary">
+                     Show more (${filtered.length - visible.length} remaining)
+                   </button>`
+                : ""
+        }
+      </div>
+    `;
+}
+
 /**
  * Renders the Store & Settings management view.
  */
@@ -869,17 +1190,23 @@ export function renderStoreView(ctx) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h2 style="margin:0;font-size:18px;font-weight:900;">Store &amp; Settings</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">GiftAccounts, maintenance, discounts, vouchers, banners, PIN &amp; Web Push</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">Seasonal theme, Minecoins catalog, Hive item customizer, GiftAccounts, maintenance, vouchers &amp; banners</div>
           </div>
           <button type="button" id="btn-refresh-store" class="btn btn-sm btn-secondary btn-pill">
             ${ICONS.refresh}<span>Refresh All</span>
           </button>
         </div>
 
+        ${renderStorefrontThemeCard(state)}
+
         <div class="grid-2">
           ${renderAccountsCard(state)}
           ${renderStoreControlsCard(state)}
         </div>
+
+        ${renderMinecoinsManagerCard(state)}
+
+        ${renderHiveCatalogArchiveCard(state)}
 
         <div class="grid-2">
           ${renderVouchersCard(state)}
@@ -1960,7 +2287,473 @@ export function bindStoreView(rootEl, ctx) {
         }
     });
 
+    // Storefront Seasonal Theme Config
+    viewRoot.querySelectorAll("[data-sf-theme-event]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+            const event = btn.getAttribute("data-sf-theme-event") || "default";
+            const fxEnabled = ctx.state.storefrontTheme?.fxEnabled !== false;
+            try {
+                const res = await apiPost("/api/admin/theme", { event, fxEnabled });
+                ctx.state.storefrontTheme = res.theme || { event, fxEnabled };
+                ctx.render();
+                showToast(`Storefront theme set to ${event.toUpperCase()}`, "success");
+            } catch (err) {
+                showToast(err?.message || "Failed updating storefront theme", "error");
+            }
+        });
+    });
+
+    viewRoot.querySelector("#switch-sf-theme-fx")?.addEventListener("click", async () => {
+        const event = ctx.state.storefrontTheme?.event || "default";
+        const nextFx = !(ctx.state.storefrontTheme?.fxEnabled !== false);
+        try {
+            const res = await apiPost("/api/admin/theme", { event, fxEnabled: nextFx });
+            ctx.state.storefrontTheme = res.theme || { event, fxEnabled: nextFx };
+            ctx.render();
+            showToast(`Storefront particle FX ${nextFx ? "enabled" : "disabled"}`, "success");
+        } catch (err) {
+            showToast(err?.message || "Failed updating particle FX setting", "error");
+        }
+    });
+
+    // Custom Minecoins Products Manager
+    viewRoot.querySelector("#btn-new-minecoin")?.addEventListener("click", () => openMinecoinModal(null, ctx));
+
+    viewRoot.querySelectorAll("[data-mc-edit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-mc-edit");
+            const prod = (ctx.state.minecoinProducts || []).find((x) => x.id === id);
+            if (prod) openMinecoinModal(prod, ctx);
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-zw-switch='toggle-minecoin']").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-mc-id");
+            const prod = (ctx.state.minecoinProducts || []).find((x) => x.id === id);
+            if (!prod) return;
+            const nextLive = !(prod.active && prod.availabilityStatus === "AVAILABLE");
+            try {
+                await apiPatch(`/api/admin/catalog/minecoins/${encodeURIComponent(id)}`, {
+                    active: nextLive,
+                    availabilityStatus: nextLive ? "AVAILABLE" : "HIDDEN",
+                });
+                showToast(`Minecoins "${prod.name}" ${nextLive ? "published" : "hidden"}`, "success");
+                await loadStoreData(ctx);
+                ctx.render();
+            } catch (err) {
+                showToast(err?.message || "Failed toggling Minecoins product", "error");
+            }
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-mc-del]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-mc-del");
+            const prod = (ctx.state.minecoinProducts || []).find((x) => x.id === id);
+            openConfirmModal({
+                title: `Delete Minecoins "${prod?.name || id}"?`,
+                message: "Permanently deletes this custom Minecoins product and any uploaded image.",
+                confirmLabel: "Delete Product",
+                confirmTone: "btn-danger",
+                onConfirm: async () => {
+                    await apiDelete(`/api/admin/catalog/minecoins/${encodeURIComponent(id)}`);
+                    showToast("Minecoins product deleted", "info");
+                    await loadStoreData(ctx);
+                    ctx.render();
+                },
+            });
+        });
+    });
+
+    // Hive Catalog Archive & Item Customizer
+    wirePillGroup(viewRoot, "hive-cat-filter", (val) => {
+        ctx.state.hiveCatalogFilter = val || "ALL";
+        ctx.state.hiveCatalogLimit = 24;
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#input-hive-catalog-search")?.addEventListener("input", (e) => {
+        const selStart = e.target.selectionStart;
+        const selEnd = e.target.selectionEnd;
+        ctx.state.hiveCatalogSearch = e.target.value;
+        ctx.state.hiveCatalogLimit = 24;
+        ctx.render();
+        const nextInput = rootEl.querySelector("#input-hive-catalog-search");
+        if (nextInput) {
+            nextInput.focus();
+            if (selStart !== null && selEnd !== null) {
+                nextInput.setSelectionRange(selStart, selEnd);
+            }
+        }
+    });
+
+    viewRoot.querySelector("#btn-hive-catalog-more")?.addEventListener("click", () => {
+        ctx.state.hiveCatalogLimit = (Number(ctx.state.hiveCatalogLimit) || 24) + 36;
+        ctx.render();
+    });
+
+    viewRoot.querySelectorAll("[data-hive-item-edit]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-hive-item-edit");
+            const item = (ctx.state.adminHiveItems || []).find((x) => x.id === id);
+            if (item) openHiveItemModal(item, ctx);
+        });
+    });
+
     return () => {
         cleanupSelects();
     };
+}
+
+function openMinecoinModal(existingProduct, ctx) {
+    const isEdit = Boolean(existingProduct);
+    let availabilityStatus = existingProduct?.availabilityStatus || "AVAILABLE";
+    let imageSourceMode = existingProduct?.imageUrl ? "url" : "upload";
+    let uploadedImage = null;
+    let clearImage = false;
+
+    const statusOptions = [
+        { value: "AVAILABLE", label: "AVAILABLE (Live on Storefront)" },
+        { value: "SOLD_OUT", label: "SOLD OUT (Hidden on Storefront)" },
+        { value: "HIDDEN", label: "HIDDEN (Draft / Disabled)" },
+    ];
+
+    const html = `
+      <form id="minecoin-modal-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <h3 style="margin:0;font-size:16px;font-weight:900;">${isEdit ? "Edit Minecoins Product" : "Add Custom Minecoins Product"}</h3>
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
+        </div>
+
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+          <span>Product Name (required)</span>
+          <input id="mc-name" type="text" class="field-input" maxlength="120" value="${esc(existingProduct?.name || "")}" placeholder="e.g. 1720 Minecoins Redeem Code" required />
+        </label>
+
+        <div class="grid-3">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Minecoins Amount</span>
+            <input id="mc-amount" type="number" min="1" max="1000000" class="field-input mono" value="${existingProduct?.minecoinAmount ?? 1720}" required />
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Zwush Price (Rp)</span>
+            <input id="mc-price" type="number" min="1000" class="field-input mono" value="${existingProduct?.rupiahPrice ?? 125000}" required />
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Official Retail (Rp)</span>
+            <input id="mc-orig" type="number" min="0" class="field-input mono" value="${existingProduct?.originalPrice ?? 0}" placeholder="Optional" />
+          </label>
+        </div>
+
+        <div class="grid-3">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Badge (optional)</span>
+            <input id="mc-badge" type="text" class="field-input" maxlength="40" value="${esc(existingProduct?.badge || "")}" placeholder="POPULER" />
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Sort Order</span>
+            <input id="mc-sort" type="number" min="0" max="10000" class="field-input mono" value="${existingProduct?.sortOrder ?? 0}" />
+          </label>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:12px;font-weight:700;">Status</span>
+            ${renderCustomSelect({
+                id: "mc-status-select",
+                options: statusOptions,
+                value: availabilityStatus,
+                action: "mc-set-status",
+            })}
+          </div>
+        </div>
+
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+          <span>Short Description (optional)</span>
+          <input id="mc-desc" type="text" class="field-input" maxlength="300" value="${esc(existingProduct?.description || "")}" placeholder="Kode redeem resmi Minecraft Bedrock..." />
+        </label>
+
+        <div class="recessed" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;">Product Image (optional)</span>
+            ${renderPillGroup({
+                options: [
+                    { value: "upload", label: "Upload File" },
+                    { value: "url", label: "HTTPS URL" },
+                ],
+                value: imageSourceMode,
+                action: "mc-img-mode",
+            })}
+          </div>
+          <div id="mc-img-upload-box" style="display:${imageSourceMode === "upload" ? "flex" : "none"};flex-direction:column;gap:6px;">
+            <input id="mc-img-file" type="file" accept="image/jpeg,image/png,image/webp" class="field-input" />
+          </div>
+          <div id="mc-img-url-box" style="display:${imageSourceMode === "url" ? "block" : "none"};">
+            <input id="mc-img-url" type="url" class="field-input" value="${esc(existingProduct?.imageUrl || "")}" placeholder="https://..." />
+          </div>
+          <div id="mc-img-preview" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${
+                existingProduct?.resolvedImageUrl
+                    ? `<img src="${esc(existingProduct.resolvedImageUrl)}" alt="Preview" style="max-height:64px;border-radius:8px;border:1px solid var(--border);" />
+                       <button type="button" id="btn-mc-clear-img" class="btn btn-sm btn-danger">Remove Image</button>`
+                    : `<span style="font-size:11.5px;color:var(--text-muted);">No image set (default Minecoins badge will be used).</span>`
+            }
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+          <button type="submit" id="mc-submit" class="btn btn-primary">${isEdit ? "Save Product" : "Create Product"}</button>
+        </div>
+      </form>
+    `;
+
+    openModal(html, (panel) => {
+        const cleanup = wireCustomSelects(panel, (action, val) => {
+            if (action === "mc-set-status") availabilityStatus = val || "AVAILABLE";
+        });
+
+        wirePillGroup(panel, "mc-img-mode", (val) => {
+            imageSourceMode = val;
+            panel.querySelector("#mc-img-upload-box").style.display = val === "upload" ? "flex" : "none";
+            panel.querySelector("#mc-img-url-box").style.display = val === "url" ? "block" : "none";
+        });
+
+        panel.querySelector("#btn-mc-clear-img")?.addEventListener("click", () => {
+            clearImage = true;
+            uploadedImage = null;
+            const urlEl = panel.querySelector("#mc-img-url");
+            if (urlEl) urlEl.value = "";
+            panel.querySelector("#mc-img-preview").innerHTML = `<span style="font-size:11.5px;color:var(--warning);">Image will be removed on save.</span>`;
+        });
+
+        panel.querySelector("#mc-img-file")?.addEventListener("change", async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                uploadedImage = await readImageFileAsBase64(file);
+                clearImage = false;
+                panel.querySelector("#mc-img-preview").innerHTML = `<img src="${uploadedImage.previewUrl}" alt="Preview" style="max-height:64px;border-radius:8px;border:1px solid var(--border);" />`;
+            } catch (err) {
+                uploadedImage = null;
+                showToast(err?.message || "Invalid image file", "error");
+            }
+        });
+
+        panel.querySelector("#minecoin-modal-form")?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const name = panel.querySelector("#mc-name").value.trim();
+            const minecoinAmount = Math.trunc(Number(panel.querySelector("#mc-amount").value));
+            const rupiahPrice = Math.trunc(Number(panel.querySelector("#mc-price").value));
+            const originalPrice = Math.max(0, Math.trunc(Number(panel.querySelector("#mc-orig").value) || 0));
+            const badge = panel.querySelector("#mc-badge").value.trim() || null;
+            const sortOrder = Math.max(0, Math.trunc(Number(panel.querySelector("#mc-sort").value) || 0));
+            const description = panel.querySelector("#mc-desc").value.trim() || null;
+
+            if (!name || minecoinAmount < 1 || rupiahPrice < 1000) {
+                showToast("Name, Minecoins amount (>= 1), and price (>= Rp 1.000) are required", "error");
+                return;
+            }
+
+            const payload = {
+                name,
+                minecoinAmount,
+                originalPrice,
+                rupiahPrice,
+                badge,
+                description,
+                sortOrder,
+                availabilityStatus,
+                active: availabilityStatus === "AVAILABLE",
+            };
+
+            if (clearImage) {
+                payload.clearImage = true;
+            } else if (imageSourceMode === "upload" && uploadedImage) {
+                payload.imageBase64 = uploadedImage.imageBase64;
+                payload.imageMimetype = uploadedImage.imageMimetype;
+            } else if (imageSourceMode === "url") {
+                const rawUrl = panel.querySelector("#mc-img-url").value.trim();
+                if (rawUrl) payload.imageUrl = rawUrl;
+            }
+
+            const submitBtn = panel.querySelector("#mc-submit");
+            submitBtn.disabled = true;
+            try {
+                if (isEdit) {
+                    await apiPatch(`/api/admin/catalog/minecoins/${encodeURIComponent(existingProduct.id)}`, payload);
+                    showToast(`Updated Minecoins "${name}"`, "success");
+                } else {
+                    await apiPost("/api/admin/catalog/minecoins", payload);
+                    showToast(`Created Minecoins "${name}"`, "success");
+                }
+                cleanup();
+                closeModal();
+                await loadStoreData(ctx);
+                ctx.render();
+            } catch (err) {
+                showToast(err?.message || "Failed saving Minecoins product", "error");
+                submitBtn.disabled = false;
+            }
+        });
+    });
+}
+
+function openHiveItemModal(item, ctx) {
+    let availabilityStatus = item.availabilityStatus || (item.active ? "AVAILABLE" : "EXPIRED");
+    let imageSourceMode = item.customImageUrl ? "url" : "upload";
+    let uploadedImage = null;
+    let clearCustomImage = false;
+
+    const statusOptions = [
+        { value: "AVAILABLE", label: "AVAILABLE (Live on Storefront)" },
+        { value: "EXPIRED", label: "EXPIRED (Archived / Hidden on Web)" },
+        { value: "SOLD_OUT", label: "SOLD OUT (Hidden on Web)" },
+        { value: "HIDDEN", label: "HIDDEN (Hidden on Web)" },
+    ];
+
+    const html = `
+      <form id="hive-item-modal-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="min-width:0;">
+            <h3 style="margin:0;font-size:16px;font-weight:900;">Customize Hive Item</h3>
+            <div class="mono truncate" style="font-size:11.5px;color:var(--text-muted);">Original Hive Key: ${esc(item.name)}</div>
+          </div>
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
+        </div>
+
+        <div class="grid-2">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Custom Display Name (optional)</span>
+            <input id="hi-custom-name" type="text" class="field-input" maxlength="120" value="${esc(item.customName || "")}" placeholder="${esc(item.name)}" />
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Custom Category (optional)</span>
+            <input id="hi-custom-cat" type="text" class="field-input" maxlength="80" value="${esc(item.customCategory || "")}" placeholder="${esc(item.category)}" />
+          </label>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:4px;">
+          <span style="font-size:12px;font-weight:700;">Availability &amp; Storefront Visibility</span>
+          ${renderCustomSelect({
+              id: "hi-status-select",
+              options: statusOptions,
+              value: availabilityStatus,
+              action: "hi-set-status",
+          })}
+          <div style="font-size:11px;color:var(--text-muted);">
+            EXPIRED, SOLD OUT, and HIDDEN items stay saved in DB for documentation and are hidden on zwush.store.
+          </div>
+        </div>
+
+        <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+          <span>Admin Documentation Note (internal only)</span>
+          <textarea id="hi-note" class="field-input" maxlength="400" placeholder="e.g. Removed from Hive store Dec 2026 / Seasonal limited item...">${esc(item.customNote || "")}</textarea>
+        </label>
+
+        <div class="recessed" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;">Custom Image Override (preserved on sync)</span>
+            ${renderPillGroup({
+                options: [
+                    { value: "upload", label: "Upload File" },
+                    { value: "url", label: "HTTPS URL" },
+                ],
+                value: imageSourceMode,
+                action: "hi-img-mode",
+            })}
+          </div>
+          <div id="hi-img-upload-box" style="display:${imageSourceMode === "upload" ? "flex" : "none"};flex-direction:column;gap:6px;">
+            <input id="hi-img-file" type="file" accept="image/jpeg,image/png,image/webp" class="field-input" />
+          </div>
+          <div id="hi-img-url-box" style="display:${imageSourceMode === "url" ? "block" : "none"};">
+            <input id="hi-img-url" type="url" class="field-input" value="${esc(item.customImageUrl || "")}" placeholder="https://..." />
+          </div>
+          <div id="hi-img-preview" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${
+                item.resolvedImageUrl
+                    ? `<img src="${esc(item.resolvedImageUrl)}" alt="Preview" style="max-height:64px;border-radius:8px;border:1px solid var(--border);" />`
+                    : `<span style="font-size:11.5px;color:var(--text-muted);">No image available.</span>`
+            }
+            ${
+                item.hasCustomImage
+                    ? `<button type="button" id="btn-hi-reset-img" class="btn btn-sm btn-warning">Reset to Synced Image</button>`
+                    : ""
+            }
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+          <button type="submit" id="hi-submit" class="btn btn-primary">Save Customization</button>
+        </div>
+      </form>
+    `;
+
+    openModal(html, (panel) => {
+        const cleanup = wireCustomSelects(panel, (action, val) => {
+            if (action === "hi-set-status") availabilityStatus = val || "AVAILABLE";
+        });
+
+        wirePillGroup(panel, "hi-img-mode", (val) => {
+            imageSourceMode = val;
+            panel.querySelector("#hi-img-upload-box").style.display = val === "upload" ? "flex" : "none";
+            panel.querySelector("#hi-img-url-box").style.display = val === "url" ? "block" : "none";
+        });
+
+        panel.querySelector("#btn-hi-reset-img")?.addEventListener("click", () => {
+            clearCustomImage = true;
+            uploadedImage = null;
+            const urlEl = panel.querySelector("#hi-img-url");
+            if (urlEl) urlEl.value = "";
+            panel.querySelector("#hi-img-preview").innerHTML = `<span style="font-size:11.5px;color:var(--warning);">Will revert to synced Hive/Marketplace image on save.</span>`;
+        });
+
+        panel.querySelector("#hi-img-file")?.addEventListener("change", async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                uploadedImage = await readImageFileAsBase64(file);
+                clearCustomImage = false;
+                panel.querySelector("#hi-img-preview").innerHTML = `<img src="${uploadedImage.previewUrl}" alt="Preview" style="max-height:64px;border-radius:8px;border:1px solid var(--border);" />`;
+            } catch (err) {
+                uploadedImage = null;
+                showToast(err?.message || "Invalid image file", "error");
+            }
+        });
+
+        panel.querySelector("#hive-item-modal-form")?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const payload = {
+                customName: panel.querySelector("#hi-custom-name").value.trim() || null,
+                customCategory: panel.querySelector("#hi-custom-cat").value.trim() || null,
+                customNote: panel.querySelector("#hi-note").value.trim() || null,
+                availabilityStatus,
+                active: availabilityStatus === "AVAILABLE",
+            };
+
+            if (clearCustomImage) {
+                payload.clearCustomImage = true;
+            } else if (imageSourceMode === "upload" && uploadedImage) {
+                payload.imageBase64 = uploadedImage.imageBase64;
+                payload.imageMimetype = uploadedImage.imageMimetype;
+            } else if (imageSourceMode === "url") {
+                const rawUrl = panel.querySelector("#hi-img-url").value.trim();
+                if (rawUrl) payload.customImageUrl = rawUrl;
+                else if (item.customImageUrl) payload.customImageUrl = null;
+            }
+
+            const submitBtn = panel.querySelector("#hi-submit");
+            submitBtn.disabled = true;
+            try {
+                await apiPatch(`/api/admin/catalog/hive/${encodeURIComponent(item.id)}`, payload);
+                showToast(`Saved customization for "${item.name}"`, "success");
+                cleanup();
+                closeModal();
+                await loadStoreData(ctx);
+                ctx.render();
+            } catch (err) {
+                showToast(err?.message || "Failed saving Hive item customization", "error");
+                submitBtn.disabled = false;
+            }
+        });
+    });
 }

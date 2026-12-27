@@ -125,6 +125,12 @@ export function isAllowedAdminProxyRoute(method: string, pathname: string): bool
     if (pathname === "/api/catalog" || /^\/api\/catalog\/sync(?:-[A-Za-z0-9-]+)?$/.test(pathname)) {
         return true;
     }
+    if (
+        normalizedMethod === "GET" &&
+        /^\/api\/catalog\/(items|minecoins)\/[A-Za-z0-9._-]{1,128}\/image$/.test(pathname)
+    ) {
+        return true;
+    }
     if (pathname === "/api/bot/balance") {
         return normalizedMethod === "GET";
     }

@@ -4,23 +4,28 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
-  /* zwush-web Dark Palette (Default) */
-  --bg-page: #050D1E;
-  --bg-surface: #0C1A35;
-  --bg-recessed: #061638;
-  --bg-elevated: #14274E;
-  --bg-popover: rgba(6, 22, 56, 0.96);
-  --border: #15284D;
-  --border-strong: #254B8C;
+  /* Zwush Store Dark Charcoal Soft Voxel Palette (Default) */
+  --bg-page: #111318;
+  --bg-surface: #1A1D24;
+  --bg-recessed: #14171D;
+  --bg-elevated: #242832;
+  --bg-popover: rgba(24, 27, 34, 0.96);
+  --border: #2A2F3B;
+  --border-strong: #3A4152;
+  --vx-lip: #090A0E;
   --text-primary: #F8FAFC;
   --text-strong: #FFFFFF;
   --text-secondary: #CBD5E1;
   --text-muted: #94A3B8;
   --text-subtle: #64748B;
-  --accent: #2D8CFF;
-  --accent-fg: #FFFFFF;
-  --accent-soft: rgba(45, 140, 255, 0.16);
-  --accent-text: #7DD3FC;
+  --accent: #FECD35;
+  --accent-fg: #161200;
+  --accent-soft: rgba(254, 205, 53, 0.14);
+  --accent-border: rgba(254, 205, 53, 0.36);
+  --accent-text: #FDE047;
+  --cta-bg: #16A34A;
+  --cta-hi: #34D369;
+  --cta-lip: #0F6A31;
   --success: #34D399;
   --success-soft: rgba(52, 211, 153, 0.14);
   --warning: #FCD34D;
@@ -28,10 +33,10 @@
   --danger: #F87171;
   --danger-soft: rgba(248, 113, 113, 0.14);
   --backdrop: rgba(0, 0, 0, 0.78);
-  --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.30);
-  --popover-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
-  --radius-card: 20px;
-  --radius-btn: 12px;
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 4px 0 var(--vx-lip), 0 12px 28px rgba(0, 0, 0, 0.28);
+  --popover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 0 var(--vx-lip), 0 18px 42px rgba(0, 0, 0, 0.45);
+  --radius-card: 16px;
+  --radius-btn: 10px;
 
   /* zwush-web compatibility aliases */
   --zw-bg-page: var(--bg-page);
@@ -51,22 +56,24 @@
 }
 
 html[data-theme="light"] {
-  --bg-page: #F4F7FC;
+  --bg-page: #F5F6F8;
   --bg-surface: #FFFFFF;
-  --bg-recessed: #EEF3FA;
-  --bg-elevated: #E2ECFD;
+  --bg-recessed: #EEF0F4;
+  --bg-elevated: #E5E8EF;
   --bg-popover: rgba(255, 255, 255, 0.97);
-  --border: #D2DDF0;
-  --border-strong: #CBD7EB;
-  --text-primary: #0F172A;
-  --text-strong: #0A1A3A;
+  --border: #D8DCE6;
+  --border-strong: #C5CBD8;
+  --vx-lip: #D0D5E0;
+  --text-primary: #111318;
+  --text-strong: #0A0D14;
   --text-secondary: #334155;
   --text-muted: #475569;
   --text-subtle: #64748B;
-  --accent: #2563EB;
+  --accent: #181B22;
   --accent-fg: #FFFFFF;
-  --accent-soft: rgba(37, 99, 235, 0.12);
-  --accent-text: #1D4ED8;
+  --accent-soft: rgba(24, 27, 34, 0.09);
+  --accent-border: rgba(24, 27, 34, 0.24);
+  --accent-text: #B45309;
   --success: #047857;
   --success-soft: rgba(4, 120, 87, 0.12);
   --warning: #B45309;
@@ -74,8 +81,8 @@ html[data-theme="light"] {
   --danger: #DC2626;
   --danger-soft: rgba(220, 38, 38, 0.12);
   --backdrop: rgba(15, 23, 42, 0.48);
-  --card-shadow: 0 4px 18px rgba(15, 35, 75, 0.06);
-  --popover-shadow: 0 18px 42px rgba(15, 35, 75, 0.14);
+  --card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 0 var(--vx-lip), 0 8px 20px rgba(15, 23, 42, 0.06);
+  --popover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.98), 0 4px 0 var(--vx-lip), 0 18px 40px rgba(15, 23, 42, 0.12);
 }
 
 html {
@@ -148,10 +155,13 @@ body.modal-locked {
   overscroll-behavior: none;
 }
 
-/* zwush-web Ambient Glow & Honeycomb Voxel Pattern */
+/* Soft Voxel Dot & Grid Backdrop (matches zwush-store, zero honeycomb) */
 .hive-mc-pattern {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='156' viewBox='0 0 180 156'%3E%3Cg fill='none'%3E%3Cpolygon points='45,8 78,27 78,65 45,84 12,65 12,27' stroke='%23254B8C' stroke-opacity='0.22' stroke-width='1.2'/%3E%3Cpolygon points='135,8 168,27 168,65 135,84 102,65 102,27' stroke='%232D8CFF' stroke-opacity='0.14' stroke-width='1'/%3E%3Cpolygon points='90,82 123,101 123,139 90,158 57,139 57,101' stroke='%23254B8C' stroke-opacity='0.18' stroke-width='1.1'/%3E%3Cg transform='translate(132,102)' opacity='0.22'%3E%3Cpolygon points='16,0 32,9 16,18 0,9' fill='%232D8CFF' fill-opacity='0.28'/%3E%3Cpolygon points='0,9 16,18 16,36 0,27' fill='%23254B8C' fill-opacity='0.45'/%3E%3Cpolygon points='32,9 16,18 16,36 32,27' fill='%23163063' fill-opacity='0.6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
-  background-size: 180px 156px;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 32px 32px, 64px 64px, 64px 64px;
 }
 
 .vault-shell-bg {
@@ -159,29 +169,34 @@ body.modal-locked {
   min-height: 100dvh;
   background-color: var(--bg-page);
   background-image:
-    radial-gradient(520px circle at 22% 4%, rgba(45, 140, 255, 0.16), transparent 70%),
-    radial-gradient(400px circle at 92% 24%, rgba(52, 211, 153, 0.08), transparent 68%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='138' viewBox='0 0 160 138'%3E%3Cg fill='none'%3E%3Cpolygon points='40,6 70,23 70,57 40,74 10,57 10,23' stroke='%23254B8C' stroke-opacity='0.20' stroke-width='1.1'/%3E%3Cpolygon points='120,6 150,23 150,57 120,74 90,57 90,23' stroke='%232D8CFF' stroke-opacity='0.12' stroke-width='1'/%3E%3Cpolygon points='80,74 110,91 110,125 80,142 50,125 50,91' stroke='%23254B8C' stroke-opacity='0.16' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
-  background-size: auto, auto, 160px 138px;
+    radial-gradient(540px circle at 22% 4%, rgba(254, 205, 53, 0.08), transparent 70%),
+    radial-gradient(440px circle at 90% 24%, rgba(52, 211, 153, 0.06), transparent 68%),
+    radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 64px 64px, 64px 64px;
 }
 
 html[data-theme="light"] .vault-shell-bg {
   background-image:
-    radial-gradient(520px circle at 22% 4%, rgba(37, 99, 235, 0.09), transparent 70%),
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='138' viewBox='0 0 160 138'%3E%3Cg fill='none'%3E%3Cpolygon points='40,6 70,23 70,57 40,74 10,57 10,23' stroke='%232563EB' stroke-opacity='0.07' stroke-width='1.1'/%3E%3Cpolygon points='120,6 150,23 150,57 120,74 90,57 90,23' stroke='%232563EB' stroke-opacity='0.05' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E");
-  background-size: auto, 160px 138px;
+    radial-gradient(520px circle at 22% 4%, rgba(245, 158, 11, 0.08), transparent 70%),
+    radial-gradient(420px circle at 90% 24%, rgba(16, 185, 129, 0.06), transparent 68%),
+    radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px),
+    linear-gradient(to right, rgba(15, 23, 42, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.024) 1px, transparent 1px);
+  background-size: auto, auto, 32px 32px, 64px 64px, 64px 64px;
 }
 
 .hero-vault-glow {
   background-image:
-    radial-gradient(480px circle at 18% 0%, rgba(45, 140, 255, 0.18), transparent 65%),
-    radial-gradient(360px circle at 92% 18%, rgba(52, 211, 153, 0.10), transparent 62%);
+    radial-gradient(480px circle at 18% 0%, rgba(254, 205, 53, 0.12), transparent 65%),
+    radial-gradient(360px circle at 92% 18%, rgba(52, 211, 153, 0.08), transparent 62%);
 }
 
-/* Surfaces */
+/* Soft Voxel Surfaces */
 .surface {
   background-color: var(--bg-surface);
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   border-radius: var(--radius-card);
   box-shadow: var(--card-shadow);
 }
@@ -189,16 +204,16 @@ html[data-theme="light"] .vault-shell-bg {
 .recessed {
   background-color: var(--bg-recessed);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
 .elevated {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
-/* Buttons & Inputs */
+/* Tactile Voxel Buttons & Inputs */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -208,13 +223,13 @@ html[data-theme="light"] .vault-shell-bg {
   padding: 8px 14px;
   border-radius: var(--radius-btn);
   font-size: 12.5px;
-  font-weight: 700;
-  transition: transform 120ms var(--ease-spring), opacity 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  font-weight: 800;
+  transition: transform 90ms ease, opacity 140ms ease, border-color 140ms ease, background-color 140ms ease, box-shadow 90ms ease, filter 120ms ease;
   white-space: nowrap;
 }
 
 .btn:not(:disabled):active {
-  transform: scale(0.98);
+  transform: translateY(1.5px);
 }
 
 .btn-sm {
@@ -228,14 +243,24 @@ html[data-theme="light"] .vault-shell-bg {
 }
 
 .btn-primary {
-  background-color: var(--accent);
-  color: var(--accent-fg);
+  background-color: var(--cta-bg);
+  color: #FFFFFF;
+  box-shadow: inset 0 2px 0 var(--cta-hi), 0 3px 0 var(--cta-lip);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+.btn-primary:not(:disabled):active {
+  box-shadow: 0 1px 0 var(--cta-lip);
 }
 
 .btn-secondary {
   background-color: var(--bg-recessed);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
+  box-shadow: 0 2px 0 var(--vx-lip);
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -666,4 +691,48 @@ tr:last-child td { border-bottom: none; }
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* Soft Voxel Theme Selector Cards (Storefront Seasonal Theme Config) */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .theme-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.theme-option-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--bg-recessed);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: 0 3px 0 var(--vx-lip);
+  text-align: left;
+  transition: border-color 140ms ease, transform 90ms ease, background-color 140ms ease;
+}
+
+.theme-option-card:hover {
+  background-color: var(--bg-elevated);
+  border-color: var(--accent);
+}
+
+.theme-option-card.is-selected {
+  border-color: var(--accent);
+  background-color: var(--accent-soft);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 0 var(--vx-lip);
+}
+
+.theme-swatch-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
 }
