@@ -26,7 +26,6 @@ export const STOREFRONT_BASE_URL = "https://zwush.store";
 
 const LINK_GEN_MODES = [
     { value: "ITEM", label: "Item Glow" },
-    { value: "FEATURED", label: "Featured" },
     { value: "BANNER", label: "Promo Banner" },
     { value: "CATEGORY", label: "Category / Search" },
     { value: "VOUCHER_ONLY", label: "Voucher Only" },
@@ -62,8 +61,6 @@ export function buildStorefrontShareUrl(config = {}, baseUrl = STOREFRONT_BASE_U
         if (itemName) {
             params.set("item", itemName);
         }
-    } else if (mode === "FEATURED") {
-        params.set("featured", "1");
     } else if (mode === "BANNER") {
         const bannerVal = String(config?.bannerId || "1").trim() || "1";
         params.set("banner", bannerVal);
@@ -87,7 +84,7 @@ export function buildStorefrontShareUrl(config = {}, baseUrl = STOREFRONT_BASE_U
         params.set("voucher", cleanVoucher);
     }
 
-    if (config?.openCheckout && (mode === "ITEM" || mode === "FEATURED")) {
+    if (config?.openCheckout && mode === "ITEM") {
         params.set("checkout", "1");
     }
 
@@ -209,7 +206,7 @@ async function detectLocalPushEndpoint() {
 }
 
 /**
- * Loads Store & Settings data (accounts, maintenance, discount, vouchers, banners, featured, catalog, push).
+ * Loads Store & Settings data (accounts, maintenance, discount, vouchers, banners, catalog, push, theme).
  */
 export async function loadStoreData(ctx) {
     const [
@@ -218,7 +215,6 @@ export async function loadStoreData(ctx) {
         discRes,
         vouchRes,
         banRes,
-        featRes,
         catRes,
         vapidRes,
         subsRes,
@@ -232,7 +228,6 @@ export async function loadStoreData(ctx) {
         apiGet("/api/vouchers/status"),
         apiGet("/api/vouchers"),
         apiGet("/api/banners/admin"),
-        apiGet("/api/featured"),
         apiGet("/api/catalog"),
         apiGet("/api/admin/push/vapid-public-key"),
         apiGet("/api/admin/push/subscriptions"),
@@ -262,9 +257,6 @@ export async function loadStoreData(ctx) {
     }
     if (banRes.status === "fulfilled") {
         state.banners = Array.isArray(banRes.value.banners) ? banRes.value.banners : [];
-    }
-    if (featRes.status === "fulfilled") {
-        state.featured = featRes.value.featured || null;
     }
     if (catRes.status === "fulfilled") {
         state.catalogItems = Array.isArray(catRes.value.items) ? catRes.value.items : [];
@@ -496,56 +488,15 @@ function renderVouchersCard(state) {
     `;
 }
 
-function renderBannersAndFeaturedCard(state) {
-    const feat = state.featured || {};
-
+function renderBannersCard(state) {
     return `
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
-            <h3 style="margin:0;font-size:15px;font-weight:800;">Banners &amp; Featured Bundle</h3>
-            <div style="font-size:12px;color:var(--text-muted);">${state.banners.length} promo banner(s)</div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Promo Banners</h3>
+            <div style="font-size:12px;color:var(--text-muted);">${state.banners.length} promo banner(s) on storefront carousel</div>
           </div>
           <button type="button" id="btn-new-banner" class="btn btn-sm btn-primary">+ New Banner</button>
-        </div>
-
-        <!-- Featured Bundle Box -->
-        <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-            <div style="min-width:0;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <strong style="font-size:13px;">Featured Promo Bundle</strong>
-                ${
-                    feat.configured
-                        ? `<span class="badge ${feat.available && feat.enabled ? "badge-success" : "badge-warning"}">${feat.enabled ? (feat.available ? "LIVE" : esc(feat.unavailableReason || "UNAVAILABLE")) : "DISABLED"}</span>`
-                        : `<span class="badge badge-muted">NOT SET</span>`
-                }
-              </div>
-              <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-                ${feat.itemName ? `${esc(feat.itemName)} — ${esc(feat.customMessage || "")}` : "Configure a featured item & promo banner for storefront/bot."}
-              </div>
-            </div>
-            ${
-                feat.configured
-                    ? renderCustomSwitch({
-                          id: "switch-featured-enabled",
-                          checked: Boolean(feat.enabled),
-                          label: "Toggle Featured Bundle",
-                      })
-                    : ""
-            }
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            ${
-                feat.hasImage
-                    ? `<img src="/api/featured/image?v=${encodeURIComponent(feat.updatedAt || "")}" alt="Featured bundle" style="width:96px;height:52px;object-fit:cover;border-radius:8px;border:1px solid var(--border);" />`
-                    : `<span style="font-size:11.5px;color:var(--text-muted);">No image uploaded</span>`
-            }
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" data-copy-store-url="${esc(buildStorefrontShareUrl({ targetMode: "FEATURED" }))}" class="btn btn-sm btn-secondary">Copy Link</button>
-              <button type="button" id="btn-edit-featured" class="btn btn-sm btn-secondary">Configure Featured</button>
-            </div>
-          </div>
         </div>
 
         <!-- Banners List -->
@@ -601,7 +552,6 @@ function renderLinkGeneratorCard(state) {
     const catalog = Array.isArray(state.catalogItems) ? state.catalogItems : [];
     const banners = Array.isArray(state.banners) ? state.banners : [];
     const vouchers = Array.isArray(state.vouchers) ? state.vouchers : [];
-    const feat = state.featured || {};
 
     const itemQuery = String(lg.itemSearch || "").trim().toLowerCase();
     const filteredCatalog = itemQuery
@@ -677,14 +627,6 @@ function renderLinkGeneratorCard(state) {
             <input id="lg-item-input" type="text" class="field-input" value="${esc(lg.itemName || "")}" placeholder="Exact item name, #01, or slug (e.g. Hive+ Rank)" />
           </label>
         `;
-    } else if (mode === "FEATURED") {
-        modeFieldsHtml = `
-          <div class="recessed" style="padding:10px 12px;font-size:12px;color:var(--text-secondary);">
-            Redirects visitors to your active <strong>Featured Bundle</strong>
-            ${feat.configured && feat.itemName ? ` (<span class="mono">${esc(feat.itemName)}</span>)` : ""}
-            and glows it in the catalog (falls back to promo banner / top popular item if Featured is disabled).
-          </div>
-        `;
     } else if (mode === "BANNER") {
         modeFieldsHtml = `
           <div style="display:flex;flex-direction:column;gap:5px;">
@@ -737,7 +679,7 @@ function renderLinkGeneratorCard(state) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h3 style="margin:0;font-size:15px;font-weight:800;">Storefront Link Generator</h3>
-            <div style="font-size:12px;color:var(--text-muted);">Build shareable zwush.store deep-links with spotlight glow, featured redirect &amp; voucher autofill</div>
+            <div style="font-size:12px;color:var(--text-muted);">Build shareable zwush.store deep-links with spotlight glow, promo banner &amp; voucher autofill</div>
           </div>
           <button type="button" id="btn-lg-reset" class="btn btn-sm btn-ghost">Reset</button>
         </div>
@@ -769,7 +711,7 @@ function renderLinkGeneratorCard(state) {
         </div>
 
         ${
-            mode === "ITEM" || mode === "FEATURED"
+            mode === "ITEM"
                 ? `<div class="recessed" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
                      <div>
                        <div style="font-size:12.5px;font-weight:700;">Auto-Open Checkout Modal</div>
@@ -1194,6 +1136,139 @@ function renderHiveCatalogArchiveCard(state) {
     `;
 }
 
+function formatLogUptime(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    const d = Math.floor(total / 86400);
+    const h = Math.floor((total % 86400) / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    if (d > 0) return `${d}d ${h}h`;
+    if (h > 0) return `${h}h ${m}m`;
+    return `${m}m ${total % 60}s`;
+}
+
+function formatLogLineHtml(entry) {
+    const lvl = String(entry.level || "info").toLowerCase();
+    const color =
+        lvl === "error"
+            ? "#f87171"
+            : lvl === "warn"
+            ? "#fbbf24"
+            : "#94a3b8";
+    const badgeBg =
+        lvl === "error"
+            ? "rgba(239,68,68,0.16)"
+            : lvl === "warn"
+            ? "rgba(245,158,11,0.16)"
+            : "rgba(56,189,248,0.12)";
+    const badgeColor =
+        lvl === "error"
+            ? "#fca5a5"
+            : lvl === "warn"
+            ? "#fcd34d"
+            : "#7dd3fc";
+    let timeStr = "";
+    try {
+        const dt = new Date(entry.timestamp);
+        timeStr = dt.toLocaleTimeString("en-GB", { hour12: false });
+    } catch {
+        timeStr = String(entry.timestamp || "").slice(11, 19);
+    }
+    return `<div style="display:flex;gap:8px;align-items:flex-start;padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.04);line-height:1.45;">
+      <span style="color:#64748b;flex-shrink:0;user-select:none;">${esc(timeStr)}</span>
+      <span style="padding:0 5px;border-radius:4px;background:${badgeBg};color:${badgeColor};font-weight:700;font-size:10px;text-transform:uppercase;flex-shrink:0;margin-top:1px;">${esc(lvl)}</span>
+      <span style="color:${lvl === "info" ? "#e2e8f0" : color};white-space:pre-wrap;word-break:break-word;flex:1;">${esc(entry.message || "")}</span>
+    </div>`;
+}
+
+function renderServerLogsCard(state) {
+    const logs = Array.isArray(state.serverLogs) ? state.serverLogs : [];
+    const level = state.serverLogsLevel || "all";
+    const query = (state.serverLogsQuery || "").trim().toLowerCase();
+    const live = Boolean(state.serverLogsLive);
+    const meta = state.serverLogsMeta || null;
+
+    const filtered = logs.filter((entry) => {
+        if (level !== "all" && String(entry.level || "info").toLowerCase() !== level) return false;
+        if (query && !String(entry.message || "").toLowerCase().includes(query)) return false;
+        return true;
+    });
+
+    const levelOptions = [
+        { value: "all", label: `All (${logs.length})` },
+        { value: "info", label: "Info" },
+        { value: "warn", label: "Warn" },
+        { value: "error", label: "Error" },
+    ];
+
+    return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;font-size:15px;font-weight:800;">Live Server Logs (zwush-core)</h3>
+              <span id="logs-live-badge" class="badge ${live ? "badge-success" : "badge-muted"}">${live ? "LIVE · 2.5s" : "PAUSED"}</span>
+            </div>
+            <div id="logs-meta-line" style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+              ${
+                  meta
+                      ? `Uptime ${esc(formatLogUptime(meta.uptimeSec))} · RAM ${esc(String(meta.memoryMb ?? "-"))} MB · ${esc(String(meta.totalBuffered ?? logs.length))} lines buffered (secrets redacted)`
+                      : "Authenticated live container stdout/stderr stream — no SSH needed"
+              }
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button type="button" id="btn-logs-toggle-live" class="btn btn-sm ${live ? "btn-danger" : "btn-primary"}">${live ? "Pause Live" : "Start Live"}</button>
+            <button type="button" id="btn-logs-refresh" class="btn btn-sm btn-secondary">Refresh</button>
+            <button type="button" id="btn-logs-copy" class="btn btn-sm btn-secondary">Copy</button>
+            <button type="button" id="btn-logs-clear" class="btn btn-sm btn-ghost">Clear</button>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
+          <div style="overflow-x:auto;" class="no-scrollbar">
+            ${renderPillGroup({
+                options: levelOptions,
+                value: level,
+                action: "logs-level",
+            })}
+          </div>
+          <input
+            id="input-logs-search"
+            type="search"
+            class="field-input mono"
+            value="${esc(state.serverLogsQuery || "")}"
+            placeholder="Filter logs (e.g. gibot, error, order)..."
+            style="flex:1;min-width:190px;max-width:340px;"
+          />
+        </div>
+
+        ${
+            state.serverLogsError
+                ? `<div style="padding:10px 12px;border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:12px;font-weight:600;">${esc(state.serverLogsError)}</div>`
+                : ""
+        }
+
+        <div
+          id="server-logs-terminal"
+          class="mono"
+          style="background:#0d1016;border:1px solid var(--border);border-radius:12px;padding:10px 12px;font-size:11.5px;max-height:360px;min-height:150px;overflow-y:auto;color:#e2e8f0;"
+        >
+          ${
+              filtered.length === 0
+                  ? `<div style="color:#64748b;padding:24px 8px;text-align:center;">${
+                        state.serverLogsLoading
+                            ? "Loading server logs..."
+                            : logs.length === 0
+                            ? 'Click "Start Live" or "Refresh" to load live zwush-core logs.'
+                            : "No log lines match your filter."
+                    }</div>`
+                  : filtered.map(formatLogLineHtml).join("")
+          }
+        </div>
+      </div>
+    `;
+}
+
 /**
  * Renders the Store & Settings management view.
  */
@@ -1204,7 +1279,7 @@ export function renderStoreView(ctx) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h2 style="margin:0;font-size:18px;font-weight:900;">Store &amp; Settings</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Seasonal theme, Minecoins catalog, Hive item customizer, GiftAccounts, maintenance, vouchers &amp; banners</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">Seasonal theme, Minecoins catalog, Hive item customizer, GiftAccounts, maintenance, vouchers, banners &amp; live logs</div>
           </div>
           <button type="button" id="btn-refresh-store" class="btn btn-sm btn-secondary btn-pill">
             ${ICONS.refresh}<span>Refresh All</span>
@@ -1224,10 +1299,12 @@ export function renderStoreView(ctx) {
 
         <div class="grid-2">
           ${renderVouchersCard(state)}
-          ${renderBannersAndFeaturedCard(state)}
+          ${renderBannersCard(state)}
         </div>
 
         ${renderLinkGeneratorCard(state)}
+
+        ${renderServerLogsCard(state)}
 
         ${renderSecurityAndPushCards(state)}
       </div>
@@ -1650,124 +1727,6 @@ function openBannerModal(existingBanner, ctx) {
                 ctx.render();
             } catch (err) {
                 showToast(err?.message || "Failed saving banner", "error");
-                submitBtn.disabled = false;
-            }
-        });
-
-        return cleanupSelects;
-    });
-}
-
-function openFeaturedModal(ctx) {
-    const feat = ctx.state.featured || {};
-    const catalogOpts = (ctx.state.catalogItems || []).map((it) => ({
-        value: it.name,
-        label: `${it.name} (${it.tokenCost} tok)`,
-    }));
-    let selectedItem = feat.itemName || catalogOpts[0]?.value || "";
-    let enabled = feat.configured ? Boolean(feat.enabled) : true;
-    let uploadedImage = null;
-
-    const html = `
-      <form id="featured-modal-form" style="display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-          <h3 style="margin:0;font-size:16px;font-weight:900;">Configure Featured Bundle</h3>
-          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:5px;">
-          <span style="font-size:12px;font-weight:700;">Featured Item Name</span>
-          ${
-              catalogOpts.length > 0
-                  ? renderCustomSelect({
-                        id: "f-item-select",
-                        options: catalogOpts,
-                        value: selectedItem,
-                        action: "pick-featured-item",
-                        placeholder: "Choose catalog item...",
-                    })
-                  : ""
-          }
-          <input id="f-item-input" type="text" class="field-input" value="${esc(selectedItem)}" maxlength="200" required placeholder="Exact active catalog item name" />
-        </div>
-
-        <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;">
-          <span>Promo Message</span>
-          <textarea id="f-message" class="field-input" maxlength="1000" required placeholder="Featured bundle description...">${esc(feat.customMessage || "")}</textarea>
-        </label>
-
-        <label style="display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:700;">
-          <span>Promo Image ${feat.hasImage ? "(optional to replace current)" : "(required on first setup)"}</span>
-          <input id="f-img-file" type="file" accept="image/jpeg,image/png,image/webp" class="field-input" />
-        </label>
-
-        <div class="recessed" style="padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
-          <span style="font-size:12.5px;font-weight:700;">Featured Bundle Enabled</span>
-          ${renderCustomSwitch({ id: "f-enabled-switch", checked: enabled, label: "Featured Bundle Enabled" })}
-        </div>
-
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
-          <button type="submit" id="f-submit" class="btn btn-primary">Save Featured</button>
-        </div>
-      </form>
-    `;
-
-    openModal(html, (panel) => {
-        const itemInput = panel.querySelector("#f-item-input");
-        const cleanupSelects = wireCustomSelects(panel, (act, val) => {
-            if (act === "pick-featured-item") {
-                selectedItem = val;
-                if (itemInput) itemInput.value = val;
-            }
-        });
-
-        panel.querySelector("#f-img-file")?.addEventListener("change", async (e) => {
-            const file = e.target.files?.[0];
-            if (!file) {
-                uploadedImage = null;
-                return;
-            }
-            try {
-                uploadedImage = await readImageFileAsBase64(file);
-                showToast("Featured image ready", "info");
-            } catch (err) {
-                uploadedImage = null;
-                e.target.value = "";
-                showToast(err?.message || "Invalid image", "error");
-            }
-        });
-
-        panel.querySelector("#f-enabled-switch")?.addEventListener("click", (e) => {
-            enabled = !enabled;
-            e.currentTarget.setAttribute("aria-checked", enabled ? "true" : "false");
-        });
-
-        panel.querySelector("#featured-modal-form")?.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            const itemName = itemInput.value.trim();
-            const customMessage = panel.querySelector("#f-message").value.trim();
-            if (!itemName || !customMessage) {
-                showToast("Item name and promo message are required", "error");
-                return;
-            }
-
-            const payload = { itemName, customMessage, enabled };
-            if (uploadedImage) {
-                payload.imageBase64 = uploadedImage.imageBase64;
-                payload.imageMimetype = uploadedImage.imageMimetype;
-            }
-
-            const submitBtn = panel.querySelector("#f-submit");
-            submitBtn.disabled = true;
-            try {
-                await apiPut("/api/featured", payload);
-                closeModal();
-                showToast("Featured bundle updated", "success");
-                await loadStoreData(ctx);
-                ctx.render();
-            } catch (err) {
-                showToast(err?.message || "Failed saving featured bundle", "error");
                 submitBtn.disabled = false;
             }
         });
@@ -2216,20 +2175,6 @@ export function bindStoreView(rootEl, ctx) {
         });
     });
 
-    viewRoot.querySelector("#btn-edit-featured")?.addEventListener("click", () => openFeaturedModal(ctx));
-
-    viewRoot.querySelector("#switch-featured-enabled")?.addEventListener("click", async () => {
-        const nextEnabled = !ctx.state.featured?.enabled;
-        try {
-            await apiPatch("/api/featured/toggle", { enabled: nextEnabled });
-            showToast(`Featured bundle ${nextEnabled ? "enabled" : "disabled"}`, "success");
-            await loadStoreData(ctx);
-            ctx.render();
-        } catch (err) {
-            showToast(err?.message || "Failed toggling featured bundle", "error");
-        }
-    });
-
     viewRoot.querySelector("#switch-store-theme")?.addEventListener("click", () => {
         setTheme(getTheme() === "light" ? "dark" : "light");
         ctx.render();
@@ -2415,7 +2360,154 @@ export function bindStoreView(rootEl, ctx) {
         });
     });
 
+    // Live Server Logs (zwush-core)
+    let logsPollTimer = null;
+    let logsDisposed = false;
+    let logsInFlight = false;
+
+    const renderLogsTerminalInPlace = () => {
+        const term = viewRoot.querySelector("#server-logs-terminal");
+        const metaEl = viewRoot.querySelector("#logs-meta-line");
+        const logs = Array.isArray(ctx.state.serverLogs) ? ctx.state.serverLogs : [];
+        const level = ctx.state.serverLogsLevel || "all";
+        const q = (ctx.state.serverLogsQuery || "").trim().toLowerCase();
+        const filtered = logs.filter((entry) => {
+            if (level !== "all" && String(entry.level || "info").toLowerCase() !== level) return false;
+            if (q && !String(entry.message || "").toLowerCase().includes(q)) return false;
+            return true;
+        });
+
+        if (metaEl && ctx.state.serverLogsMeta) {
+            const m = ctx.state.serverLogsMeta;
+            metaEl.textContent = `Uptime ${formatLogUptime(m.uptimeSec)} · RAM ${m.memoryMb ?? "-"} MB · ${m.totalBuffered ?? logs.length} lines buffered (secrets redacted)`;
+        }
+        if (term) {
+            const wasNearBottom = term.scrollHeight - term.scrollTop - term.clientHeight < 48;
+            term.innerHTML =
+                filtered.length === 0
+                    ? `<div style="color:#64748b;padding:24px 8px;text-align:center;">${
+                          logs.length === 0 ? "No log entries buffered yet." : "No log lines match your filter."
+                      }</div>`
+                    : filtered.map(formatLogLineHtml).join("");
+            if (wasNearBottom) {
+                term.scrollTop = term.scrollHeight;
+            }
+        }
+    };
+
+    const fetchServerLogs = async ({ incremental = false } = {}) => {
+        if (logsDisposed || logsInFlight) return;
+        logsInFlight = true;
+        try {
+            const currentLogs = Array.isArray(ctx.state.serverLogs) ? ctx.state.serverLogs : [];
+            const lastId = incremental && currentLogs.length > 0 ? currentLogs[currentLogs.length - 1].id || 0 : 0;
+            const qs = new URLSearchParams({ limit: "300" });
+            if (lastId > 0) qs.set("after", String(lastId));
+            const res = await apiGet(`/api/admin/logs?${qs.toString()}`);
+            if (logsDisposed) return;
+
+            const incoming = Array.isArray(res.logs) ? res.logs : [];
+            if (incremental && lastId > 0) {
+                if (incoming.length > 0) {
+                    const merged = [...currentLogs, ...incoming];
+                    ctx.state.serverLogs = merged.length > 600 ? merged.slice(merged.length - 600) : merged;
+                }
+            } else {
+                ctx.state.serverLogs = incoming;
+            }
+            ctx.state.serverLogsMeta = {
+                latestId: res.latestId || 0,
+                totalBuffered: res.totalBuffered ?? ctx.state.serverLogs.length,
+                uptimeSec: res.uptimeSec ?? 0,
+                memoryMb: res.memoryMb ?? 0,
+            };
+            ctx.state.serverLogsError = null;
+            ctx.state.serverLogsLoading = false;
+            renderLogsTerminalInPlace();
+        } catch (err) {
+            if (!logsDisposed) {
+                ctx.state.serverLogsLoading = false;
+                ctx.state.serverLogsError = err?.message || "Failed loading live server logs";
+                ctx.state.serverLogsLive = false;
+                if (logsPollTimer) {
+                    clearInterval(logsPollTimer);
+                    logsPollTimer = null;
+                }
+                ctx.render();
+            }
+        } finally {
+            logsInFlight = false;
+        }
+    };
+
+    if (ctx.state.serverLogsLive) {
+        void fetchServerLogs({ incremental: ctx.state.serverLogs.length > 0 });
+        logsPollTimer = setInterval(() => {
+            if (document.visibilityState === "visible") {
+                void fetchServerLogs({ incremental: true });
+            }
+        }, 2500);
+    }
+
+    wirePillGroup(viewRoot, "logs-level", (val) => {
+        ctx.state.serverLogsLevel = val || "all";
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#input-logs-search")?.addEventListener("input", (e) => {
+        ctx.state.serverLogsQuery = e.target.value;
+        renderLogsTerminalInPlace();
+    });
+
+    viewRoot.querySelector("#btn-logs-toggle-live")?.addEventListener("click", () => {
+        ctx.state.serverLogsLive = !ctx.state.serverLogsLive;
+        ctx.state.serverLogsError = null;
+        if (ctx.state.serverLogsLive && ctx.state.serverLogs.length === 0) {
+            ctx.state.serverLogsLoading = true;
+        }
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#btn-logs-refresh")?.addEventListener("click", async () => {
+        ctx.state.serverLogsLoading = true;
+        ctx.state.serverLogsError = null;
+        await fetchServerLogs({ incremental: false });
+        if (!logsDisposed) ctx.render();
+    });
+
+    viewRoot.querySelector("#btn-logs-copy")?.addEventListener("click", async () => {
+        const logs = Array.isArray(ctx.state.serverLogs) ? ctx.state.serverLogs : [];
+        if (logs.length === 0) {
+            showToast("No logs to copy", "info");
+            return;
+        }
+        const text = logs
+            .map((e) => `[${e.timestamp}] [${String(e.level || "info").toUpperCase()}] ${e.message}`)
+            .join("\n");
+        const ok = await copyText(text);
+        showToast(ok ? `Copied ${logs.length} log line(s)` : "Clipboard blocked", ok ? "success" : "error");
+    });
+
+    viewRoot.querySelector("#btn-logs-clear")?.addEventListener("click", async () => {
+        try {
+            await apiPost("/api/admin/logs/clear", {});
+            ctx.state.serverLogs = [];
+            if (ctx.state.serverLogsMeta) {
+                ctx.state.serverLogsMeta.totalBuffered = 0;
+            }
+            showToast("Server log buffer cleared", "info");
+            ctx.render();
+        } catch (err) {
+            showToast(err?.message || "Failed clearing server logs", "error");
+        }
+    });
+
     return () => {
+        logsDisposed = true;
+        if (logsPollTimer) {
+            clearInterval(logsPollTimer);
+            logsPollTimer = null;
+        }
         cleanupSelects();
     };
 }

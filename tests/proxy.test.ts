@@ -33,8 +33,10 @@ describe("zwush-admin BFF proxy allowlist & security headers", () => {
         expect(isAllowedAdminProxyRoute("POST", "/api/vouchers")).toBe(true);
         expect(isAllowedAdminProxyRoute("GET", "/api/banners/admin")).toBe(true);
         expect(isAllowedAdminProxyRoute("POST", "/api/banners")).toBe(true);
-        expect(isAllowedAdminProxyRoute("PUT", "/api/featured")).toBe(true);
-        expect(isAllowedAdminProxyRoute("PATCH", "/api/featured/toggle")).toBe(true);
+        expect(isAllowedAdminProxyRoute("GET", "/api/admin/logs")).toBe(true);
+        expect(isAllowedAdminProxyRoute("POST", "/api/admin/logs/clear")).toBe(true);
+        expect(isAllowedAdminProxyRoute("PUT", "/api/featured")).toBe(false);
+        expect(isAllowedAdminProxyRoute("PATCH", "/api/featured/toggle")).toBe(false);
         expect(isAllowedAdminProxyRoute("GET", "/api/catalog")).toBe(true);
         expect(isAllowedAdminProxyRoute("POST", "/api/catalog/sync-marketplace")).toBe(true);
         expect(isAllowedAdminProxyRoute("GET", "/api/bot/balance")).toBe(true);

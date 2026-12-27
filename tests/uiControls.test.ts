@@ -206,7 +206,7 @@ describe("zwush-admin custom UI component renderers", () => {
                 globalDiscount: 15,
                 vouchers: [{ code: "ZWUSH15", discountType: "PERCENT", discountValue: 15, usedCount: 1, maxUses: 10, active: true }],
                 banners: [{ id: "ban-1", title: "Promo Hero", sortOrder: 0, actionType: "NONE", enabled: true }],
-                featured: { configured: true, enabled: true, available: true, itemName: "Hive+ Rank" },
+                serverLogs: [{ id: 1, timestamp: "2026-12-27T10:00:00.000Z", level: "info", message: "[Worker] Ready" }],
                 catalogItems: [{ id: "it-1", name: "Hive+ Rank", categoryId: "rank", tokenCost: 11 }],
                 vapid: { configured: true, publicKey: "BEl..." },
                 pushSubscriptions: [],
@@ -218,10 +218,12 @@ describe("zwush-admin custom UI component renderers", () => {
         expect(storeHtml).toContain("Ban");
         expect(storeHtml).toContain("ZWUSH15");
         expect(storeHtml).toContain("Storefront Link Generator");
+        expect(storeHtml).toContain("Live Server Logs (zwush-core)");
+        expect(storeHtml).toContain("[Worker] Ready");
         expect(storeHtml).toContain('id="lg-url-preview"');
         expect(storeHtml).toContain("https://zwush.store/?item=Hive%2B+Rank");
         expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?voucher=ZWUSH15"');
-        expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?featured=1"');
+        expect(storeHtml).not.toContain('data-copy-store-url="https://zwush.store/?featured=1"');
         expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?banner=ban-1"');
         expect(storeHtml).toContain("Update Admin PIN");
         expect(storeHtml).toContain("Send Test Push Notification");
@@ -236,9 +238,6 @@ describe("zwush-admin custom UI component renderers", () => {
                 openCheckout: true,
             })
         ).toBe("https://zwush.store/?item=Hive%2B+Rank&voucher=ZWUSH15&checkout=1");
-        expect(buildStorefrontShareUrl({ targetMode: "FEATURED", openCheckout: true })).toBe(
-            "https://zwush.store/?featured=1&checkout=1"
-        );
         expect(buildStorefrontShareUrl({ targetMode: "BANNER", bannerId: "ban-2" })).toBe(
             "https://zwush.store/?banner=ban-2"
         );

@@ -86,7 +86,7 @@ export const ICONS = {
  * Renders the Zwush Vault brand icon using the PWA SVG logo asset.
  */
 export function brandMark(size = 32) {
-    return `<img src="/assets/icon.svg" alt="Zwush Vault" width="${size}" height="${size}" style="width:${size}px;height:${size}px;border-radius:10px;flex-shrink:0;display:block;" />`;
+    return `<img src="/assets/icon-192.png?v=20261227" alt="Zwush Vault" width="${size}" height="${size}" style="width:${size}px;height:${size}px;border-radius:10px;flex-shrink:0;display:block;object-fit:cover;" />`;
 }
 
 const STATUS_BADGE_MAP = {

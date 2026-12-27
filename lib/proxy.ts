@@ -119,9 +119,6 @@ export function isAllowedAdminProxyRoute(method: string, pathname: string): bool
     if (matchesPrefixRoute(pathname, "/api/banners")) {
         return true;
     }
-    if (matchesPrefixRoute(pathname, "/api/featured")) {
-        return true;
-    }
     if (pathname === "/api/catalog" || /^\/api\/catalog\/sync(?:-[A-Za-z0-9-]+)?$/.test(pathname)) {
         return true;
     }
