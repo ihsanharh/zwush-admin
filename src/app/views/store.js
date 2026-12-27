@@ -1726,6 +1726,7 @@ function openBannerModal(existingBanner, ctx) {
 
     const actionOptions = [
         { value: "NONE", label: "None (Display only)" },
+        { value: "EVENT_SALE", label: "Scroll ke Etalase Diskon Event" },
         { value: "ITEM", label: "Open Store Item" },
         { value: "CATEGORY", label: "Filter Category" },
         { value: "VOUCHER", label: "Apply Voucher" },
@@ -1760,7 +1761,7 @@ function openBannerModal(existingBanner, ctx) {
           </label>
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
             <span>CTA Label</span>
-            <input id="b-cta" type="text" class="field-input" maxlength="50" value="${esc(existingBanner?.ctaLabel || "")}" placeholder="Shop Now" />
+            <input id="b-cta" type="text" class="field-input" maxlength="50" value="${esc(existingBanner?.ctaLabel || "")}" placeholder="Lihat Item Promo" />
           </label>
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
             <span>Sort Order</span>
@@ -1775,7 +1776,7 @@ function openBannerModal(existingBanner, ctx) {
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
             <span style="font-size:12px;font-weight:700;">Action Target</span>
-            <input id="b-action-val" type="text" class="field-input" maxlength="300" value="${esc(existingBanner?.actionValue || "")}" placeholder="Item name / URL / voucher" />
+            <input id="b-action-val" type="text" class="field-input" maxlength="300" value="${esc(existingBanner?.actionValue || "")}" placeholder="${actionType === "EVENT_SALE" ? "Otomatis scroll ke Etalase Diskon Event" : "Item name / URL / voucher"}" ${actionType === "EVENT_SALE" || actionType === "NONE" ? "disabled" : ""} />
             ${
                 catalogOpts.length > 0
                     ? `<div id="b-item-picker-wrap" style="display:${actionType === "ITEM" ? "block" : "none"};margin-top:4px;">
@@ -1836,6 +1837,15 @@ function openBannerModal(existingBanner, ctx) {
                 if (itemPickerWrap) {
                     itemPickerWrap.style.display = actionType === "ITEM" ? "block" : "none";
                 }
+                if (actionValInput) {
+                    const noTargetNeeded = actionType === "NONE" || actionType === "EVENT_SALE";
+                    actionValInput.disabled = noTargetNeeded;
+                    actionValInput.placeholder =
+                        actionType === "EVENT_SALE"
+                            ? "Otomatis scroll ke Etalase Diskon Event"
+                            : "Item name / URL / voucher";
+                    if (noTargetNeeded) actionValInput.value = "";
+                }
             } else if (act === "pick-banner-item" && actionValInput) {
                 actionValInput.value = val;
             }
@@ -1876,7 +1886,7 @@ function openBannerModal(existingBanner, ctx) {
                 badge: panel.querySelector("#b-badge").value.trim() || null,
                 ctaLabel: panel.querySelector("#b-cta").value.trim() || null,
                 actionType,
-                actionValue: actionType === "NONE" ? null : actionValInput.value.trim() || null,
+                actionValue: actionType === "NONE" || actionType === "EVENT_SALE" ? null : actionValInput.value.trim() || null,
                 sortOrder: Number(panel.querySelector("#b-sort").value) || 0,
                 enabled,
             };
