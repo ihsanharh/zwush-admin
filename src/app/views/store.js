@@ -1315,11 +1315,18 @@ function renderHiveEventSaleCard(state) {
               Khusus tampilan frontend saja (harga asli backend/QRIS tetap 100% dari token hasil sync gibot, mis. 7 tok / 15 tok).
             </div>
           </div>
-          ${renderCustomSwitch({
-              id: "switch-hive-sale-enabled",
-              checked: Boolean(hs.enabled),
-              label: "Enable Hive Event Sale",
-          })}
+          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+            ${renderCustomSwitch({
+                id: "switch-hive-sale-showcase",
+                checked: hs.showShowcase !== false,
+                label: "Etalase Promo",
+            })}
+            ${renderCustomSwitch({
+                id: "switch-hive-sale-enabled",
+                checked: Boolean(hs.enabled),
+                label: "Enable Hive Event Sale",
+            })}
+          </div>
         </div>
 
         <div class="grid-2">
@@ -2687,12 +2694,16 @@ export function bindStoreView(rootEl, ctx) {
         if (!ctx.state.hiveEventSale) {
             ctx.state.hiveEventSale = {
                 enabled: false,
+                showShowcase: true,
                 eventName: "Hive Event Sale",
                 discountPercent: 33,
                 itemNames: [],
                 itemDisplayPrices: {},
                 updatedAt: null,
             };
+        }
+        if (ctx.state.hiveEventSale.showShowcase === undefined) {
+            ctx.state.hiveEventSale.showShowcase = true;
         }
         if (!ctx.state.hiveEventSale.itemDisplayPrices || typeof ctx.state.hiveEventSale.itemDisplayPrices !== "object") {
             ctx.state.hiveEventSale.itemDisplayPrices = {};
@@ -2703,6 +2714,12 @@ export function bindStoreView(rootEl, ctx) {
     viewRoot.querySelector("#switch-hive-sale-enabled")?.addEventListener("click", () => {
         const draft = ensureHiveSaleDraft();
         draft.enabled = !draft.enabled;
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#switch-hive-sale-showcase")?.addEventListener("click", () => {
+        const draft = ensureHiveSaleDraft();
+        draft.showShowcase = !(draft.showShowcase !== false);
         ctx.render();
     });
 
@@ -2823,6 +2840,7 @@ export function bindStoreView(rootEl, ctx) {
         try {
             const res = await apiPost("/api/admin/hive-sale", {
                 enabled: Boolean(draft.enabled),
+                showShowcase: draft.showShowcase !== false,
                 eventName: eventName || "Hive Event Sale",
                 discountPercent,
                 itemNames: Array.isArray(draft.itemNames) ? draft.itemNames : [],
@@ -2830,6 +2848,7 @@ export function bindStoreView(rootEl, ctx) {
             });
             ctx.state.hiveEventSale = res.hiveSale || {
                 ...draft,
+                showShowcase: draft.showShowcase !== false,
                 eventName,
                 discountPercent,
                 itemDisplayPrices: cleanDisplayPrices,
