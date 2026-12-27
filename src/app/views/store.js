@@ -222,6 +222,7 @@ export async function loadStoreData(ctx) {
         themeRes,
         mcRes,
         hiveAdminRes,
+        hiveSaleRes,
     ] = await Promise.allSettled([
         apiGet("/api/accounts?includeArchived=true"),
         apiGet("/api/admin/maintenance"),
@@ -235,6 +236,7 @@ export async function loadStoreData(ctx) {
         apiGet("/api/admin/theme"),
         apiGet("/api/admin/catalog/minecoins"),
         apiGet("/api/admin/catalog/hive"),
+        apiGet("/api/admin/hive-sale"),
     ]);
 
     const { state } = ctx;
@@ -288,6 +290,9 @@ export async function loadStoreData(ctx) {
         state.adminHiveError = null;
     } else {
         state.adminHiveError = hiveAdminRes.reason?.message || "Failed loading Hive catalog";
+    }
+    if (hiveSaleRes.status === "fulfilled" && hiveSaleRes.value?.hiveSale) {
+        state.hiveEventSale = hiveSaleRes.value.hiveSale;
     }
 }
 
@@ -1269,6 +1274,137 @@ function renderServerLogsCard(state) {
     `;
 }
 
+function renderHiveEventSaleCard(state) {
+    const hs = state.hiveEventSale || {
+        enabled: false,
+        eventName: "Hive Event Sale",
+        discountPercent: 33,
+        itemNames: [],
+        updatedAt: null,
+    };
+    const selectedNames = Array.isArray(hs.itemNames) ? hs.itemNames : [];
+    const selectedSet = new Set(selectedNames.map((n) => String(n).toLowerCase()));
+    const activeItems = (Array.isArray(state.adminHiveItems) && state.adminHiveItems.length > 0
+        ? state.adminHiveItems.filter((it) => it.active)
+        : Array.isArray(state.catalogItems)
+        ? state.catalogItems
+        : []);
+    const searchQ = String(state.hiveSaleSearch || "").trim().toLowerCase();
+    const filteredItems = searchQ
+        ? activeItems.filter((it) => String(it.name || "").toLowerCase().includes(searchQ))
+        : activeItems;
+
+    const eventPresets = ["Hive Christmas Sale", "Block Friday Sale", "Hive Summer Sale", "Hive Halloween Sale"];
+    const pctPresets = [20, 25, 33, 50];
+
+    return `
+      <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3 style="margin:0;font-size:15px;font-weight:800;">The Hive Event Sale (Diskon Item Pilihan)</h3>
+              <span class="badge ${hs.enabled && hs.discountPercent > 0 && selectedNames.length > 0 ? "badge-warning" : "badge-muted"}">
+                ${hs.enabled && hs.discountPercent > 0 && selectedNames.length > 0 ? `LIVE · -${hs.discountPercent}% (${selectedNames.length} item)` : "OFF"}
+              </span>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+              Menjaga harga asli The Hive tetap tampil, lalu menampilkan potongan Event The Hive sebelum Diskon Zwush Store.
+            </div>
+          </div>
+          ${renderCustomSwitch({
+              id: "switch-hive-sale-enabled",
+              checked: Boolean(hs.enabled),
+              label: "Enable Hive Event Sale",
+          })}
+        </div>
+
+        <div class="grid-2">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Nama Event / Promo The Hive</span>
+              <input id="input-hive-sale-name" type="text" class="field-input" maxlength="80" value="${esc(hs.eventName || "Hive Event Sale")}" placeholder="e.g. Hive Christmas Sale" />
+            </label>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${eventPresets
+                  .map(
+                      (p) =>
+                          `<button type="button" data-hive-sale-preset-name="${esc(p)}" class="btn btn-sm btn-ghost" style="font-size:11px;padding:4px 8px;">${esc(p)}</button>`
+                  )
+                  .join("")}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+              <span>Diskon Event The Hive (%)</span>
+              <input id="input-hive-sale-pct" type="number" min="0" max="80" class="field-input mono" value="${Number(hs.discountPercent) || 0}" />
+            </label>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${pctPresets
+                  .map(
+                      (pct) =>
+                          `<button type="button" data-hive-sale-preset-pct="${pct}" class="btn btn-sm ${Number(hs.discountPercent) === pct ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 10px;">-${pct}%</button>`
+                  )
+                  .join("")}
+            </div>
+          </div>
+        </div>
+
+        <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <strong style="font-size:12.5px;">Item yang Mendapat Diskon Event (${selectedNames.length} dipilih)</strong>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" id="btn-hive-sale-select-ranks" class="btn btn-sm btn-secondary" style="font-size:11px;">+ Semua Rank</button>
+              <button type="button" id="btn-hive-sale-clear-items" class="btn btn-sm btn-ghost" style="font-size:11px;">Hapus Pilihan</button>
+            </div>
+          </div>
+
+          ${
+              selectedNames.length > 0
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:6px;">
+                       ${selectedNames
+                           .map(
+                               (name) =>
+                                   `<button type="button" data-hive-sale-toggle-item="${esc(name)}" class="btn btn-sm btn-primary" style="font-size:11px;padding:4px 10px;">⚡ ${esc(name)} &times;</button>`
+                           )
+                           .join("")}
+                     </div>`
+                  : `<div style="font-size:12px;color:var(--text-muted);">Belum ada item dipilih. Klik "+ Semua Rank" atau pilih item dari daftar di bawah.</div>`
+          }
+
+          <input
+            id="input-hive-sale-search"
+            type="search"
+            class="field-input"
+            value="${esc(state.hiveSaleSearch || "")}"
+            placeholder="Cari item Hive untuk ditambahkan (misal: Rank, Pet, Bundle)..."
+          />
+
+          <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:160px;overflow-y:auto;padding-top:2px;">
+            ${
+                filteredItems.length === 0
+                    ? `<span style="font-size:12px;color:var(--text-muted);">Tidak ada item yang cocok.</span>`
+                    : filteredItems
+                          .slice(0, 60)
+                          .map((it) => {
+                              const isPicked = selectedSet.has(String(it.name || "").toLowerCase());
+                              return `<button type="button" data-hive-sale-toggle-item="${esc(it.name)}" class="btn btn-sm ${isPicked ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 9px;">${isPicked ? "✓ " : "+ "}${esc(it.displayName || it.name)}</button>`;
+                          })
+                          .join("")
+            }
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span style="font-size:11.5px;color:var(--text-muted);">
+            Urutan di checkout: Harga Asli → Diskon ${esc(hs.eventName || "Event")} (-${Number(hs.discountPercent) || 0}%) → Diskon Zwush Store (-${Number(state.globalDiscount) || 0}%) → Voucher.
+          </span>
+          <button type="button" id="btn-save-hive-sale" class="btn btn-sm btn-primary">Simpan Diskon Event</button>
+        </div>
+      </div>
+    `;
+}
+
 /**
  * Renders the Store & Settings management view.
  */
@@ -1279,7 +1415,7 @@ export function renderStoreView(ctx) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h2 style="margin:0;font-size:18px;font-weight:900;">Store &amp; Settings</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Seasonal theme, Minecoins catalog, Hive item customizer, GiftAccounts, maintenance, vouchers, banners &amp; live logs</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">Seasonal theme, Hive event sales, Minecoins catalog, Hive item customizer, GiftAccounts, vouchers, banners &amp; live logs</div>
           </div>
           <button type="button" id="btn-refresh-store" class="btn btn-sm btn-secondary btn-pill">
             ${ICONS.refresh}<span>Refresh All</span>
@@ -1287,6 +1423,8 @@ export function renderStoreView(ctx) {
         </div>
 
         ${renderStorefrontThemeCard(state)}
+
+        ${renderHiveEventSaleCard(state)}
 
         <div class="grid-2">
           ${renderAccountsCard(state)}
@@ -2499,6 +2637,141 @@ export function bindStoreView(rootEl, ctx) {
             ctx.render();
         } catch (err) {
             showToast(err?.message || "Failed clearing server logs", "error");
+        }
+    });
+
+    // The Hive Event Sale (Diskon Item Pilihan)
+    const ensureHiveSaleDraft = () => {
+        if (!ctx.state.hiveEventSale) {
+            ctx.state.hiveEventSale = {
+                enabled: false,
+                eventName: "Hive Event Sale",
+                discountPercent: 33,
+                itemNames: [],
+                updatedAt: null,
+            };
+        }
+        return ctx.state.hiveEventSale;
+    };
+
+    viewRoot.querySelector("#switch-hive-sale-enabled")?.addEventListener("click", () => {
+        const draft = ensureHiveSaleDraft();
+        draft.enabled = !draft.enabled;
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#input-hive-sale-name")?.addEventListener("input", (e) => {
+        ensureHiveSaleDraft().eventName = e.target.value;
+    });
+
+    viewRoot.querySelector("#input-hive-sale-pct")?.addEventListener("input", (e) => {
+        const val = Math.max(0, Math.min(80, Math.round(Number(e.target.value) || 0)));
+        ensureHiveSaleDraft().discountPercent = val;
+    });
+
+    viewRoot.querySelectorAll("[data-hive-sale-preset-name]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            ensureHiveSaleDraft().eventName = btn.getAttribute("data-hive-sale-preset-name") || "Hive Event Sale";
+            ctx.render();
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-hive-sale-preset-pct]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            ensureHiveSaleDraft().discountPercent = Number(btn.getAttribute("data-hive-sale-preset-pct")) || 33;
+            ctx.render();
+        });
+    });
+
+    viewRoot.querySelector("#input-hive-sale-search")?.addEventListener("input", (e) => {
+        const selStart = e.target.selectionStart;
+        const selEnd = e.target.selectionEnd;
+        ctx.state.hiveSaleSearch = e.target.value;
+        ctx.render();
+        const nextInput = rootEl.querySelector("#input-hive-sale-search");
+        if (nextInput) {
+            nextInput.focus();
+            if (selStart !== null && selEnd !== null) {
+                nextInput.setSelectionRange(selStart, selEnd);
+            }
+        }
+    });
+
+    viewRoot.querySelector("#btn-hive-sale-select-ranks")?.addEventListener("click", () => {
+        const draft = ensureHiveSaleDraft();
+        const source =
+            Array.isArray(ctx.state.adminHiveItems) && ctx.state.adminHiveItems.length > 0
+                ? ctx.state.adminHiveItems.filter((it) => it.active)
+                : ctx.state.catalogItems || [];
+        const rankNames = source
+            .filter((it) => /\b(rank|upgrade)\b/i.test(String(it.name || "")) || String(it.categoryId || "").toLowerCase() === "rank")
+            .map((it) => it.name);
+        const existing = new Set((draft.itemNames || []).map((n) => n.toLowerCase()));
+        const merged = [...(draft.itemNames || [])];
+        for (const r of rankNames) {
+            if (!existing.has(r.toLowerCase())) {
+                merged.push(r);
+                existing.add(r.toLowerCase());
+            }
+        }
+        draft.itemNames = merged;
+        ctx.render();
+    });
+
+    viewRoot.querySelector("#btn-hive-sale-clear-items")?.addEventListener("click", () => {
+        ensureHiveSaleDraft().itemNames = [];
+        ctx.render();
+    });
+
+    viewRoot.querySelectorAll("[data-hive-sale-toggle-item]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-hive-sale-toggle-item") || "";
+            if (!name) return;
+            const draft = ensureHiveSaleDraft();
+            const list = Array.isArray(draft.itemNames) ? [...draft.itemNames] : [];
+            const idx = list.findIndex((x) => x.toLowerCase() === name.toLowerCase());
+            if (idx >= 0) {
+                list.splice(idx, 1);
+            } else {
+                list.push(name);
+            }
+            draft.itemNames = list;
+            ctx.render();
+        });
+    });
+
+    viewRoot.querySelector("#btn-save-hive-sale")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        const draft = ensureHiveSaleDraft();
+        const eventName = (viewRoot.querySelector("#input-hive-sale-name")?.value || draft.eventName || "Hive Event Sale").trim();
+        const discountPercent = Math.max(
+            0,
+            Math.min(80, Math.round(Number(viewRoot.querySelector("#input-hive-sale-pct")?.value ?? draft.discountPercent) || 0))
+        );
+        btn.disabled = true;
+        try {
+            const res = await apiPost("/api/admin/hive-sale", {
+                enabled: Boolean(draft.enabled),
+                eventName: eventName || "Hive Event Sale",
+                discountPercent,
+                itemNames: Array.isArray(draft.itemNames) ? draft.itemNames : [],
+            });
+            ctx.state.hiveEventSale = res.hiveSale || {
+                ...draft,
+                eventName,
+                discountPercent,
+            };
+            showToast(
+                ctx.state.hiveEventSale.enabled
+                    ? `Hive Event Sale aktif: ${eventName} (-${discountPercent}%)`
+                    : "Hive Event Sale dinonaktifkan",
+                "success"
+            );
+            await loadStoreData(ctx);
+            ctx.render();
+        } catch (err) {
+            showToast(err?.message || "Gagal menyimpan Hive Event Sale", "error");
+            btn.disabled = false;
         }
     });
 

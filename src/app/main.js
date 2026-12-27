@@ -50,6 +50,14 @@ const state = {
     serverLogsLive: false,
     serverLogsLoading: false,
     serverLogsError: null,
+    hiveEventSale: {
+        enabled: false,
+        eventName: "Hive Event Sale",
+        discountPercent: 33,
+        itemNames: [],
+        updatedAt: null,
+    },
+    hiveSaleSearch: "",
     catalogItems: [],
     linkGen: {
         targetMode: "ITEM",
