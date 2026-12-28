@@ -83,7 +83,9 @@ describe("zwush-admin UI custom controls constraint", () => {
         expect(css).not.toContain("overflow-x: hidden;");
         expect(css).toContain("min-height: 100dvh;");
         expect(css).toContain("max-height: 90dvh;");
+        expect(css).toContain("grid-template-columns: repeat(5, minmax(0, 1fr));");
         expect(css).toContain("grid-template-columns: repeat(6, minmax(0, 1fr));");
+        expect(css).toContain(".vault-topbar-wrap.is-hidden");
         expect(css).toMatch(/@media \(min-width: 900px\)\s*\{\s*\.grid-split\s*\{/);
     });
 });
@@ -135,7 +137,7 @@ describe("zwush-admin custom UI component renderers", () => {
         expect(pillsHtml).toContain('aria-pressed="false"');
     });
 
-    it("renders Orders Master-Detail and Store dynamic GiftAccount views cleanly", async () => {
+    it("renders Orders Master-Detail and all 4 Store sub-tab views cleanly", async () => {
         const { renderOrdersView, countOrdersNeedingAction } = await import("../src/app/views/orders.js");
         const { buildStorefrontShareUrl, renderStoreView } = await import("../src/app/views/store.js");
 
@@ -181,6 +183,8 @@ describe("zwush-admin custom UI component renderers", () => {
                 orderActionSilent: false,
             },
         });
+        expect(ordersHtml).toContain("Success Rate");
+        expect(ordersHtml).toContain("Avg Order Value");
         expect(ordersHtml).toContain("ORD-TEST0001");
         expect(ordersHtml).toContain("Edit Gamertag");
         expect(ordersHtml).toContain("Retry Gift");
@@ -188,47 +192,57 @@ describe("zwush-admin custom UI component renderers", () => {
         expect(ordersHtml).toContain("Inspect &amp; Act");
         expect(ordersHtml).not.toMatch(/<select\b/i);
 
-        const storeHtml = renderStoreView({
-            state: {
-                accounts: [
-                    {
-                        id: "acc-dyn-1",
-                        gamertag: "DynamicBot99",
-                        status: "ACTIVE",
-                        tokenBalance: 42,
-                        costumeTokens: 5,
-                        lastSyncedAt: "2026-12-14T09:00:00.000Z",
-                    },
-                ],
-                accountsSummary: { totalTokens: 42, totalCostumeTokens: 5, archivedCount: 0 },
-                showArchivedAccounts: false,
-                maintenance: { active: true, source: "manual", reason: "Scheduled check" },
-                globalDiscount: 15,
-                vouchers: [{ code: "ZWUSH15", discountType: "PERCENT", discountValue: 15, usedCount: 1, maxUses: 10, active: true }],
-                banners: [{ id: "ban-1", title: "Promo Hero", sortOrder: 0, actionType: "NONE", enabled: true }],
-                serverLogs: [{ id: 1, timestamp: "2026-12-27T10:00:00.000Z", level: "info", message: "[Worker] Ready" }],
-                catalogItems: [{ id: "it-1", name: "Hive+ Rank", categoryId: "rank", tokenCost: 11 }],
-                vapid: { configured: true, publicKey: "BEl..." },
-                pushSubscriptions: [],
-                localPushEndpoint: null,
-            },
-        });
-        expect(storeHtml).toContain("DynamicBot99");
-        expect(storeHtml).toContain("Archive");
-        expect(storeHtml).toContain("Ban");
-        expect(storeHtml).toContain("ZWUSH15");
-        expect(storeHtml).toContain("Storefront Link Generator");
-        expect(storeHtml).toContain("Live Server Logs (zwush-core)");
-        expect(storeHtml).toContain("[Worker] Ready");
-        expect(storeHtml).toContain('id="lg-url-preview"');
-        expect(storeHtml).toContain("https://zwush.store/?item=Hive%2B+Rank");
-        expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?voucher=ZWUSH15"');
-        expect(storeHtml).not.toContain('data-copy-store-url="https://zwush.store/?featured=1"');
-        expect(storeHtml).toContain('data-copy-store-url="https://zwush.store/?banner=ban-1"');
-        expect(storeHtml).toContain("Update Admin PIN");
-        expect(storeHtml).toContain("Send Test Push Notification");
-        expect(storeHtml).not.toMatch(/<select\b/i);
-        expect(storeHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+        const baseStoreState = {
+            accounts: [
+                {
+                    id: "acc-dyn-1",
+                    gamertag: "DynamicBot99",
+                    status: "ACTIVE",
+                    tokenBalance: 42,
+                    costumeTokens: 5,
+                    lastSyncedAt: "2026-12-14T09:00:00.000Z",
+                },
+            ],
+            accountsSummary: { totalTokens: 42, totalCostumeTokens: 5, archivedCount: 0 },
+            showArchivedAccounts: false,
+            maintenance: { active: true, source: "manual", reason: "Scheduled check" },
+            globalDiscount: 15,
+            vouchers: [{ code: "ZWUSH15", discountType: "PERCENT", discountValue: 15, usedCount: 1, maxUses: 10, active: true }],
+            banners: [{ id: "ban-1", title: "Promo Hero", sortOrder: 0, actionType: "NONE", enabled: true }],
+            serverLogs: [{ id: 1, timestamp: "2026-12-27T10:00:00.000Z", level: "info", message: "[Worker] Ready" }],
+            catalogItems: [{ id: "it-1", name: "Hive+ Rank", categoryId: "rank", tokenCost: 11 }],
+            vapid: { configured: true, publicKey: "BEl..." },
+            pushSubscriptions: [],
+            localPushEndpoint: null,
+        };
+
+        const storeCatalogHtml = renderStoreView({ state: { ...baseStoreState, storeSubTab: "catalog" } });
+        expect(storeCatalogHtml).toContain("DynamicBot99");
+        expect(storeCatalogHtml).toContain("Archive");
+        expect(storeCatalogHtml).toContain("Ban");
+        expect(storeCatalogHtml).not.toMatch(/<select\b/i);
+
+        const storePromosHtml = renderStoreView({ state: { ...baseStoreState, storeSubTab: "promos" } });
+        expect(storePromosHtml).toContain("ZWUSH15");
+        expect(storePromosHtml).toContain("Storefront Link Generator");
+        expect(storePromosHtml).toContain('id="lg-url-preview"');
+        expect(storePromosHtml).toContain("https://zwush.store/?item=Hive%2B+Rank");
+        expect(storePromosHtml).toContain('data-copy-store-url="https://zwush.store/?voucher=ZWUSH15"');
+        expect(storePromosHtml).not.toContain('data-copy-store-url="https://zwush.store/?featured=1"');
+        expect(storePromosHtml).toContain('data-copy-store-url="https://zwush.store/?banner=ban-1"');
+        expect(storePromosHtml).not.toMatch(/<select\b/i);
+
+        const storeControlsHtml = renderStoreView({ state: { ...baseStoreState, storeSubTab: "controls" } });
+        expect(storeControlsHtml).toContain("Store Controls");
+        expect(storeControlsHtml).not.toMatch(/<select\b/i);
+
+        const storeSystemHtml = renderStoreView({ state: { ...baseStoreState, storeSubTab: "system" } });
+        expect(storeSystemHtml).toContain("Live Server Logs (zwush-core)");
+        expect(storeSystemHtml).toContain("[Worker] Ready");
+        expect(storeSystemHtml).toContain("Update Admin PIN");
+        expect(storeSystemHtml).toContain("Send Test Push Notification");
+        expect(storeSystemHtml).not.toMatch(/<select\b/i);
+        expect(storeSystemHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
 
         expect(
             buildStorefrontShareUrl({

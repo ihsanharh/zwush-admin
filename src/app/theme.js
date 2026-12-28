@@ -1,8 +1,8 @@
 const THEME_STORAGE_KEY = "zwush_admin_theme";
 
 const THEME_META_COLORS = {
-    dark: "#111318",
-    light: "#F5F6F8",
+    dark: "#121315",
+    light: "#F2F3F7",
 };
 
 /**

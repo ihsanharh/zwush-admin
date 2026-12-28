@@ -436,9 +436,29 @@ export async function loadOrdersData(ctx, options = {}) {
  */
 export function renderOrdersView(ctx) {
     const { state } = ctx;
-    const actionCount = countOrdersNeedingAction(state.orders);
+    const allOrders = Array.isArray(state.orders) ? state.orders : [];
+    const actionCount = countOrdersNeedingAction(allOrders);
+    const successOrders = allOrders.filter((o) => String(o.status || "").toUpperCase() === "SUCCESS");
+    const settledCount = allOrders.filter((o) =>
+        ["SUCCESS", "FAILED", "INSUFFICIENT_TOKENS", "REFUNDED", "REFUND_REQUESTED"].includes(
+            String(o.status || "").toUpperCase()
+        )
+    ).length;
+    const successRate = settledCount > 0 ? Math.round((successOrders.length / settledCount) * 1000) / 10 : 0;
+    const avgOrderValue =
+        successOrders.length > 0
+            ? Math.round(successOrders.reduce((s, o) => s + (Number(o.totalNominal) || 0), 0) / successOrders.length)
+            : 0;
+    const giftedCount = allOrders.filter(
+        (o) =>
+            o.buyerGamertag &&
+            o.gamertag &&
+            String(o.buyerGamertag).toLowerCase() !== String(o.gamertag).toLowerCase() &&
+            !["CANCELLED", "EXPIRED"].includes(String(o.status || "").toUpperCase())
+    ).length;
+
     const filterOpts = [
-        { value: "ALL", label: `All (${state.orders.length})` },
+        { value: "ALL", label: `All (${allOrders.length})` },
         { value: "NEEDS_ACTION", label: `Needs Action (${actionCount})` },
         { value: "PENDING_PAYMENT", label: "Pending" },
         { value: "PROCESSING", label: "Processing" },
@@ -453,15 +473,38 @@ export function renderOrdersView(ctx) {
     ];
 
     return `
-      <div id="orders-view-root" style="display:flex;flex-direction:column;gap:14px;">
+      <div id="orders-view-root" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
-            <h2 style="margin:0;font-size:18px;font-weight:900;">Orders Queue</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Live order status, gamertag fixes, retries &amp; refunds</div>
+            <h1 style="margin:0;font-size:22px;font-weight:900;letter-spacing:-0.02em;">Orders Queue</h1>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">Live fulfillment health, gamertag fixes, retries &amp; refunds</div>
           </div>
           <button type="button" id="btn-refresh-orders" class="btn btn-sm btn-secondary btn-pill">
             ${ICONS.refresh}<span>${state.ordersLoading ? "Syncing..." : "Refresh"}</span>
           </button>
+        </div>
+
+        <div class="grid-4">
+          <div class="surface" style="padding:14px 16px;">
+            <div style="font-size:12px;color:var(--text-muted);">Success Rate</div>
+            <div class="mono" style="font-size:19px;font-weight:900;color:var(--success);margin-top:3px;">${successRate}%</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtNum(successOrders.length)} fulfilled</div>
+          </div>
+          <div class="surface" style="padding:14px 16px;">
+            <div style="font-size:12px;color:var(--text-muted);">Needs Action</div>
+            <div class="mono" style="font-size:19px;font-weight:900;color:${actionCount > 0 ? "var(--warning)" : "var(--success)"};margin-top:3px;">${fmtNum(actionCount)}</div>
+            <div style="font-size:11px;color:var(--text-muted);">${actionCount > 0 ? "Failed / Pending / Refund" : "Queue healthy"}</div>
+          </div>
+          <div class="surface" style="padding:14px 16px;">
+            <div style="font-size:12px;color:var(--text-muted);">Avg Order Value</div>
+            <div class="mono" style="font-size:19px;font-weight:900;margin-top:3px;">${fmtRp(avgOrderValue)}</div>
+            <div style="font-size:11px;color:var(--text-muted);">Across completed orders</div>
+          </div>
+          <div class="surface" style="padding:14px 16px;">
+            <div style="font-size:12px;color:var(--text-muted);">Gifted Orders</div>
+            <div class="mono" style="font-size:19px;font-weight:900;color:var(--purple);margin-top:3px;">${fmtNum(giftedCount)}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">Of ${fmtNum(allOrders.length)} loaded</div>
+          </div>
         </div>
 
         <div style="overflow-x:auto;" class="no-scrollbar">

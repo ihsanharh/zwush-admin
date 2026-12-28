@@ -228,26 +228,25 @@ function makeState(overrides = {}) {
     };
 }
 
-describe("Home Vault view (src/app/views/home.js)", () => {
-    it("renders live Bank Balance, Net Worth, channels, performance switcher + SVG chart, dynamic wallets, valuation math, matrix, and calculators", async () => {
+describe("Home Business Overview view (src/app/views/home.js)", () => {
+    it("renders executive KPIs, operational alerts, performance switcher + SVG chart, top products, recent orders, and top repeat buyers with zero duplicated bank cards", async () => {
         const { renderHomeView } = await import("../src/app/views/home.js");
-        const html = renderHomeView({ state: makeState() });
+        const html = renderHomeView({
+            state: makeState({
+                presence: { totalOnline: 4, byStage: { checkout: 1, qris: 1 } },
+                visitorStats: { todayWibUnique: 42, returnRatePercent: 52, windows: { all: 1200, "24h": 42 } },
+            }),
+        });
 
-        // Hero Vault card
-        expect(html).toContain("Bank / Cash Balance");
-        expect(html).toContain("Business Net Worth");
-        expect(html).toContain("Asset Value");
-        expect(html).toContain("1.828.359");
-        expect(html).toContain("2.104.097");
-        expect(html).toContain("275.738");
-        expect(html).toContain("QRIS");
-        expect(html).toContain("BANK");
-        expect(html).not.toContain("DANA");
-        expect(html).not.toContain("GOPAY");
-        expect(html).toContain("Capital Injected");
-        expect(html).toContain("Total Prive");
-        expect(html).toContain("Reconcile Bank");
-        expect(html).toContain("1.704");
+        expect(html).toContain("Business Overview");
+        expect(html).toContain("Gross Revenue");
+        expect(html).toContain("Net Profit");
+        expect(html).toContain("Completed Sales");
+        expect(html).toContain("4.733.410");
+        expect(html).toContain("Top Selling Products");
+        expect(html).toContain("Recent Orders");
+        expect(html).toContain("Top Repeat Buyers");
+        expect(html).toContain("ORD-ACT1");
 
         // Sales Performance switcher & SVG chart
         expect(html).toContain('data-set-range="day"');
@@ -257,18 +256,10 @@ describe("Home Vault view (src/app/views/home.js)", () => {
         expect(html).toContain('data-set-range="all"');
         expect(html).toContain("<svg");
         expect(html).toContain('data-chart-idx="0"');
-        expect(html).toContain("4.733.410");
 
-        // Dynamic account wallet + asset valuation + monthly matrix + calculators
-        expect(html).toContain("VaultBotDyn77");
-        expect(html).toContain("45,5");
-        expect(html).toContain("2.450");
-        expect(html).toContain("2026-12");
-        expect(html).toContain("Price Calculator");
-        expect(html).toContain('data-qty-step="-1"');
-        expect(html).toContain('data-qty-step="1"');
-        expect(html).toContain("Prive Calculator");
-        expect(html).toContain('data-zw-select="prive-month"');
+        // Zero duplicated bank/calculator cards on Home (those live exclusively in Finance)
+        expect(html).not.toContain("m-Banking (Primary)");
+        expect(html).not.toContain("Price Calculator");
 
         // Strictly zero native controls
         expect(html).not.toMatch(/<select\b/i);
@@ -276,8 +267,8 @@ describe("Home Vault view (src/app/views/home.js)", () => {
     });
 });
 
-describe("Finance Suite view (src/app/views/finance.js)", () => {
-    it("loads summary and transactions with exact query params and renders ratios, HIVE/COIN categories only, OP/Giveaways, and tx log", async () => {
+describe("Finance & Treasury view (src/app/views/finance.js)", () => {
+    it("loads summary and transactions with exact query params and renders Treasury bank cards + all 4 sub-tabs (P&L/Matrix, Wallets, Ledger, Calculators)", async () => {
         const { loadFinanceSummary, loadFinanceTransactions, renderFinanceView } = await import(
             "../src/app/views/finance.js"
         );
@@ -322,24 +313,59 @@ describe("Finance Suite view (src/app/views/finance.js)", () => {
         expect(requestedUrls[1]).toContain("search=uuchi");
         expect(requestedUrls[1]).toContain("page=2");
 
-        const html = renderFinanceView({ state: makeState() });
-        expect(html).toContain("Investment &amp; Efficiency Ratios");
-        expect(html).toContain("420.5%");
-        expect(html).toContain("4.66x");
-        expect(html).toContain("Hive Gifting");
-        expect(html).toContain("Minecoin");
-        expect(html).toContain("Proxy Renewal");
-        expect(html).toContain("9 tok");
-        expect(html).toContain("COIN-ABCDEF12");
-        expect(html).toContain('data-zw-select="tx-method"');
-        expect(html).toContain('data-pill-action="tx-category"');
+        // Sub-tab 1: P&L, Ratios, Matrix, OP & Tx Log + Treasury Bank Cards
+        const pnlHtml = renderFinanceView({ state: makeState({ financeSubTab: "pnl" }) });
+        expect(pnlHtml).toContain("Finance &amp; Treasury");
+        expect(pnlHtml).toContain("Bank / Cash Balance");
+        expect(pnlHtml).toContain("Business Net Worth");
+        expect(pnlHtml).toContain("m-Banking (Primary)");
+        expect(pnlHtml).toContain("GoPay Merchant");
+        expect(pnlHtml).toContain("Inventory Valuation");
+        expect(pnlHtml).toContain("1.828.359");
+        expect(pnlHtml).toContain("2.104.097");
+        expect(pnlHtml).toContain("275.738");
+        expect(pnlHtml).toContain("1.704");
+        expect(pnlHtml).toContain("Reconcile Bank");
+        expect(pnlHtml).toContain("Investment &amp; Efficiency Ratios");
+        expect(pnlHtml).toContain("420.5%");
+        expect(pnlHtml).toContain("4.66x");
+        expect(pnlHtml).toContain("Hive Gifting");
+        expect(pnlHtml).toContain("Minecoin");
+        expect(pnlHtml).toContain("Monthly Performance Matrix");
+        expect(pnlHtml).toContain("2026-12");
+        expect(pnlHtml).toContain("Proxy Renewal");
+        expect(pnlHtml).toContain("9 tok");
+        expect(pnlHtml).toContain("COIN-ABCDEF12");
+        expect(pnlHtml).toContain('data-zw-select="tx-method"');
+        expect(pnlHtml).toContain('data-pill-action="tx-category"');
+        expect(pnlHtml).not.toMatch(/referral/i);
+        expect(pnlHtml).not.toContain('data-pill-val="NAME"');
+        expect(pnlHtml).not.toContain("Xbox Name");
+        expect(pnlHtml).not.toMatch(/<select\b/i);
+        expect(pnlHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
 
-        // Zero referrals and zero NAME category
-        expect(html).not.toMatch(/referral/i);
-        expect(html).not.toContain('data-pill-val="NAME"');
-        expect(html).not.toContain("Xbox Name");
-        expect(html).not.toMatch(/<select\b/i);
-        expect(html).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
+        // Sub-tab 2: Wallets & Stock
+        const walletsHtml = renderFinanceView({ state: makeState({ financeSubTab: "wallets" }) });
+        expect(walletsHtml).toContain("Global Inventory (All Active Accounts Combined)");
+        expect(walletsHtml).toContain("VaultBotDyn77");
+        expect(walletsHtml).toContain("45,5");
+        expect(walletsHtml).toContain("2.450");
+        expect(walletsHtml).toContain("Asset Valuation &amp; Latest Restock Rates");
+
+        // Sub-tab 3: Embedded Cash Ledger
+        const ledgerHtml = renderFinanceView({ state: makeState({ financeSubTab: "ledger" }) });
+        expect(ledgerHtml).toContain('data-zw-select="ledger-account"');
+        expect(ledgerHtml).toContain("Show TRY History");
+
+        // Sub-tab 4: Price & Prive Calculators
+        const calcHtml = renderFinanceView({ state: makeState({ financeSubTab: "calc" }) });
+        expect(calcHtml).toContain("Price Calculator");
+        expect(calcHtml).toContain('data-qty-step="-1"');
+        expect(calcHtml).toContain('data-qty-step="1"');
+        expect(calcHtml).toContain("Prive Calculator");
+        expect(calcHtml).toContain('data-zw-select="prive-month"');
+        expect(calcHtml).not.toMatch(/<select\b/i);
+        expect(calcHtml).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
     });
 });
 

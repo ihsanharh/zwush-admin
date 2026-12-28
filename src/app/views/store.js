@@ -1530,46 +1530,64 @@ function renderHiveEventSaleCard(state) {
     `;
 }
 
+const STORE_SUBTABS = [
+    { key: "catalog", label: "Catalog & Accounts" },
+    { key: "promos", label: "Theme & Promos" },
+    { key: "controls", label: "Store Controls" },
+    { key: "system", label: "Logs & Security" },
+];
+
 /**
- * Renders the Store & Settings management view.
+ * Renders the Store & Settings management view organized into 4 focused sub-tabs.
  */
 export function renderStoreView(ctx) {
     const { state } = ctx;
+    const subTab = state.storeSubTab || "catalog";
+
+    const sectionHtml =
+        subTab === "promos"
+            ? `
+              ${renderStorefrontThemeCard(state)}
+              ${renderHiveEventSaleCard(state)}
+              <div class="grid-2">
+                ${renderVouchersCard(state)}
+                ${renderBannersCard(state)}
+              </div>
+              ${renderLinkGeneratorCard(state)}
+            `
+            : subTab === "controls"
+            ? renderStoreControlsCard(state)
+            : subTab === "system"
+            ? `
+              ${renderServerLogsCard(state)}
+              ${renderSecurityAndPushCards(state)}
+            `
+            : `
+              ${renderAccountsCard(state)}
+              ${renderMinecoinsManagerCard(state)}
+              ${renderHiveCatalogArchiveCard(state)}
+            `;
+
     return `
-      <div id="store-view-root" style="display:flex;flex-direction:column;gap:16px;">
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+      <div id="store-view-root" style="display:flex;flex-direction:column;gap:18px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
           <div>
-            <h2 style="margin:0;font-size:18px;font-weight:900;">Store &amp; Settings</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Seasonal theme, Hive event sales, Minecoins catalog, Hive item customizer, GiftAccounts, vouchers, banners &amp; live logs</div>
+            <h1 style="margin:0;font-size:22px;font-weight:900;letter-spacing:-0.02em;">Store &amp; Settings</h1>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">Catalog, gift accounts, seasonal themes, promos, live Docker logs &amp; security</div>
           </div>
           <button type="button" id="btn-refresh-store" class="btn btn-sm btn-secondary btn-pill">
             ${ICONS.refresh}<span>Refresh All</span>
           </button>
         </div>
 
-        ${renderStorefrontThemeCard(state)}
-
-        ${renderHiveEventSaleCard(state)}
-
-        <div class="grid-2">
-          ${renderAccountsCard(state)}
-          ${renderStoreControlsCard(state)}
+        <div class="subtab-strip no-scrollbar" role="tablist" aria-label="Store sections">
+          ${STORE_SUBTABS.map((t) => {
+              const active = subTab === t.key;
+              return `<button type="button" role="tab" aria-selected="${active ? "true" : "false"}" data-store-subtab="${t.key}" class="subtab-pill ${active ? "is-active" : ""}">${esc(t.label)}</button>`;
+          }).join("")}
         </div>
 
-        ${renderMinecoinsManagerCard(state)}
-
-        ${renderHiveCatalogArchiveCard(state)}
-
-        <div class="grid-2">
-          ${renderVouchersCard(state)}
-          ${renderBannersCard(state)}
-        </div>
-
-        ${renderLinkGeneratorCard(state)}
-
-        ${renderServerLogsCard(state)}
-
-        ${renderSecurityAndPushCards(state)}
+        ${sectionHtml}
       </div>
     `;
 }
@@ -2137,6 +2155,15 @@ async function handleAccountAction(id, action, ctx) {
 export function bindStoreView(rootEl, ctx) {
     const viewRoot = rootEl.querySelector("#store-view-root");
     if (!viewRoot) return () => {};
+
+    viewRoot.querySelectorAll("[data-store-subtab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const next = btn.getAttribute("data-store-subtab") || "catalog";
+            if (next === (ctx.state.storeSubTab || "catalog")) return;
+            ctx.state.storeSubTab = next;
+            ctx.render();
+        });
+    });
 
     const refreshLinkGenPreview = () => {
         const lg = getLinkGenState(ctx.state);
