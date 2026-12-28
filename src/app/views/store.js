@@ -1361,6 +1361,28 @@ function renderHiveEventSaleCard(state) {
           </div>
         </div>
 
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
+            <span>Teks Subjudul Etalase Promo (Opsional)</span>
+            <input
+              id="input-hive-sale-subtitle"
+              type="text"
+              class="field-input"
+              maxlength="180"
+              value="${esc(hs.showcaseSubtitle || "")}"
+              placeholder="Kosongkan untuk teks default: Diskon dobel! The Hive turun {pct}%, di Zwush makin murah lagi."
+            />
+          </label>
+          <div style="font-size:11px;color:var(--text-muted);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;">
+            <span>Gunakan <code class="mono">{pct}</code> untuk otomatis isi angka diskon event. Kosongkan jika ingin pakai teks otomatis 5 bahasa.</span>
+            ${
+                hs.showcaseSubtitle
+                    ? `<button type="button" id="btn-hive-sale-reset-subtitle" class="btn btn-sm btn-ghost" style="font-size:11px;padding:2px 8px;">Reset ke Default</button>`
+                    : ""
+            }
+          </div>
+        </div>
+
         <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
             <strong style="font-size:12.5px;">Item Terpilih &amp; Custom Harga Normal Display (${selectedNames.length} item)</strong>
@@ -2737,6 +2759,15 @@ export function bindStoreView(rootEl, ctx) {
         ensureHiveSaleDraft().eventName = e.target.value;
     });
 
+    viewRoot.querySelector("#input-hive-sale-subtitle")?.addEventListener("input", (e) => {
+        ensureHiveSaleDraft().showcaseSubtitle = e.target.value;
+    });
+
+    viewRoot.querySelector("#btn-hive-sale-reset-subtitle")?.addEventListener("click", () => {
+        ensureHiveSaleDraft().showcaseSubtitle = "";
+        ctx.render();
+    });
+
     viewRoot.querySelector("#input-hive-sale-pct")?.addEventListener("input", (e) => {
         const val = Math.max(0, Math.min(80, Math.round(Number(e.target.value) || 0)));
         ensureHiveSaleDraft().discountPercent = val;
@@ -2834,6 +2865,9 @@ export function bindStoreView(rootEl, ctx) {
         const btn = e.currentTarget;
         const draft = ensureHiveSaleDraft();
         const eventName = (viewRoot.querySelector("#input-hive-sale-name")?.value || draft.eventName || "Hive Event Sale").trim();
+        const showcaseSubtitle = String(viewRoot.querySelector("#input-hive-sale-subtitle")?.value ?? draft.showcaseSubtitle ?? "")
+            .trim()
+            .slice(0, 180);
         const discountPercent = Math.max(
             0,
             Math.min(80, Math.round(Number(viewRoot.querySelector("#input-hive-sale-pct")?.value ?? draft.discountPercent) || 0))
@@ -2852,6 +2886,7 @@ export function bindStoreView(rootEl, ctx) {
                 enabled: Boolean(draft.enabled),
                 showShowcase: draft.showShowcase !== false,
                 eventName: eventName || "Hive Event Sale",
+                showcaseSubtitle,
                 discountPercent,
                 itemNames: Array.isArray(draft.itemNames) ? draft.itemNames : [],
                 itemDisplayPrices: cleanDisplayPrices,
@@ -2860,6 +2895,7 @@ export function bindStoreView(rootEl, ctx) {
                 ...draft,
                 showShowcase: draft.showShowcase !== false,
                 eventName,
+                showcaseSubtitle,
                 discountPercent,
                 itemDisplayPrices: cleanDisplayPrices,
             };
