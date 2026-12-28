@@ -154,20 +154,8 @@ function arrayBufferToBase64Url(buf) {
     return window.btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function readImageFileAsBase64(file) {
+function readFileRawAsDataUrl(file) {
     return new Promise((resolve, reject) => {
-        if (!file) {
-            reject(new Error("No file selected"));
-            return;
-        }
-        if (!ALLOWED_MIME_TYPES.has(file.type)) {
-            reject(new Error("Image must be JPEG, PNG, or WebP"));
-            return;
-        }
-        if (file.size > MAX_UPLOAD_BYTES) {
-            reject(new Error("Image exceeds 5 MB limit"));
-            return;
-        }
         const reader = new FileReader();
         reader.onload = () => {
             const dataUrl = String(reader.result || "");
@@ -178,6 +166,72 @@ function readImageFileAsBase64(file) {
         reader.onerror = () => reject(new Error("Failed reading image file"));
         reader.readAsDataURL(file);
     });
+}
+
+async function readImageFileAsBase64(file, options = {}) {
+    if (!file) {
+        throw new Error("No file selected");
+    }
+    if (!ALLOWED_MIME_TYPES.has(file.type)) {
+        throw new Error("Image must be JPEG, PNG, or WebP");
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+        throw new Error("Image exceeds 5 MB limit");
+    }
+
+    const maxDim = Math.max(320, Number(options.maxDimension) || 1280);
+    const quality = Number(options.quality) || 0.84;
+
+    if (typeof document !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        let objectUrl = "";
+        try {
+            objectUrl = URL.createObjectURL(file);
+            const img = await new Promise((resolve, reject) => {
+                const el = new Image();
+                el.onload = () => resolve(el);
+                el.onerror = () => reject(new Error("Image decode failed"));
+                el.src = objectUrl;
+            });
+
+            const origW = img.naturalWidth || img.width || 0;
+            const origH = img.naturalHeight || img.height || 0;
+            if (origW > 0 && origH > 0) {
+                const scale = Math.min(1, maxDim / Math.max(origW, origH));
+                const targetW = Math.max(1, Math.round(origW * scale));
+                const targetH = Math.max(1, Math.round(origH * scale));
+                const resized = scale < 1;
+
+                const canvas = document.createElement("canvas");
+                canvas.width = targetW;
+                canvas.height = targetH;
+                const ctx = canvas.getContext("2d");
+                if (ctx) {
+                    ctx.imageSmoothingEnabled = true;
+                    ctx.imageSmoothingQuality = "high";
+                    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+                    const webpUrl = canvas.toDataURL("image/webp", quality);
+                    if (webpUrl.startsWith("data:image/webp;base64,")) {
+                        const webpBase64 = webpUrl.slice("data:image/webp;base64,".length);
+                        const approxWebpBytes = Math.floor((webpBase64.length * 3) / 4);
+                        if ((resized || approxWebpBytes < file.size * 0.95) && approxWebpBytes <= MAX_UPLOAD_BYTES) {
+                            return {
+                                imageBase64: webpBase64,
+                                imageMimetype: "image/webp",
+                                previewUrl: webpUrl,
+                            };
+                        }
+                    }
+                }
+            }
+        } catch {
+            // Fall through to raw FileReader upload
+        } finally {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        }
+    }
+
+    return readFileRawAsDataUrl(file);
 }
 
 function guessDeviceLabel() {
