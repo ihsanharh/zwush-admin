@@ -18,7 +18,14 @@ import {
     isStaleTurkeyFallbackRate,
     reconcileFinanceSummaryWithOrders,
 } from "../eraCost.js";
-import { openQuickLogModal } from "./ledger.js";
+import { bindLedgerView, loadLedgerData, openQuickLogModal, renderLedgerView } from "./ledger.js";
+import {
+    bindVaultSharedControls,
+    renderBankBalanceHeroCard,
+    renderCalculatorsSection,
+    renderMonthlyMatrixCard,
+    renderWalletsAndValuationSection,
+} from "./vaultSections.js";
 
 /**
  * Returns the active finance summary reconciled with the 3-era cost basis & latest-restock rates.
@@ -695,36 +702,87 @@ function renderTransactionsTable(state, summary) {
 }
 
 /**
- * Renders the full Finance & Analytics view (HIVE & COIN only).
+ * Renders the unified Finance & Treasury view (Keuangan & Kas):
+ * - Always displays live Bank / Cash Balance, m-Banking, GoPay QRIS, Net Worth & Quick Actions at the top.
+ * - Clean 3-pill sub-tabs: Ringkasan & P&L (overview), Buku Kas & Stok (ledger + wallets), Kalkulator (price & prive).
  */
 export function renderFinanceView(ctx) {
     const { state } = ctx;
     const summary = getEffectiveFinanceSummary(state);
+    const subTab =
+        state.financeSubTab === "ledger"
+            ? "ledger"
+            : state.financeSubTab === "calculators"
+            ? "calculators"
+            : "overview";
+
+    const subTabs = [
+        { key: "overview", label: "Ringkasan & P&L" },
+        { key: "ledger", label: "Buku Kas & Stok" },
+        { key: "calculators", label: "Kalkulator" },
+    ];
+
+    let bodyHtml = "";
+    if (subTab === "ledger") {
+        bodyHtml = `
+          ${renderWalletsAndValuationSection(state, summary)}
+          ${renderLedgerView(ctx)}
+        `;
+    } else if (subTab === "calculators") {
+        bodyHtml = `
+          ${renderCalculatorsSection(state, summary)}
+          ${renderMonthlyMatrixCard(summary)}
+        `;
+    } else {
+        bodyHtml = `
+          ${renderSalesPerformanceCard(ctx)}
+          ${renderEraBreakdownSection(summary)}
+          ${renderRatiosSection(summary)}
+          ${renderCategoriesSection(summary)}
+          ${renderExpensesSection(summary)}
+          ${renderMonthlyMatrixCard(summary)}
+          ${renderTransactionsTable(state, summary)}
+        `;
+    }
 
     return `
       <div id="finance-view-root" style="display:flex;flex-direction:column;gap:16px;">
         ${!summary ? `<div class="zwush-progress-track"><div class="zwush-progress-bar"></div></div>` : ""}
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
-            <h2 style="margin:0;font-size:18px;font-weight:900;">Finance &amp; Analytics</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">HIVE orders auto-sync by procurement method &middot; manual sales are COIN only</div>
+            <h2 style="margin:0;font-size:18px;font-weight:900;">Keuangan &amp; Kas</h2>
+            <div style="font-size:12.5px;color:var(--text-muted);">Saldo bank, GoPay QRIS, laba bersih, buku kas, stok aset &amp; kalkulator dalam satu tempat</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btn-refresh-finance" class="btn btn-sm btn-secondary btn-pill">
-              ${ICONS.refresh}<span>${state.financeLoading ? "Syncing..." : "Refresh"}</span>
+              ${ICONS.refresh}<span>${state.financeLoading ? "Menyinkronkan..." : "Muat Ulang"}</span>
             </button>
             <button type="button" data-open-quicklog="COIN_SALE" class="btn btn-sm btn-primary btn-pill">
-              ${ICONS.plus}<span>Log Coin Order</span>
+              ${ICONS.plus}<span>Catat Koin</span>
             </button>
           </div>
         </div>
 
-        ${renderSalesPerformanceCard(ctx)}
-        ${renderEraBreakdownSection(summary)}
-        ${renderRatiosSection(summary)}
-        ${renderCategoriesSection(summary)}
-        ${renderExpensesSection(summary)}
-        ${renderTransactionsTable(state, summary)}
+        <div class="vault-subnav no-scrollbar" role="tablist" aria-label="Bagian Keuangan">
+          ${subTabs
+              .map(
+                  (t) => `
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected="${subTab === t.key ? "true" : "false"}"
+                      data-finance-subtab="${t.key}"
+                      class="btn btn-sm ${subTab === t.key ? "btn-primary" : "btn-ghost"}"
+                      style="min-height:32px;padding:0 13px;border-radius:10px;"
+                    >${esc(t.label)}</button>
+                  `
+              )
+              .join("")}
+        </div>
+
+        ${renderBankBalanceHeroCard(state, summary, { showFullFinanceBtn: false })}
+
+        ${bodyHtml}
       </div>
     `;
 }
@@ -748,7 +806,7 @@ export function bindFinanceView(rootEl, ctx) {
         try {
             await loadFinanceTransactions(ctx);
         } catch (err) {
-            showToast(err?.message || "Failed loading transactions", "error");
+            showToast(err?.message || "Gagal memuat transaksi", "error");
         } finally {
             ctx.state.txLoading = false;
             ctx.render();
@@ -763,6 +821,27 @@ export function bindFinanceView(rootEl, ctx) {
             }
         }
     };
+
+    viewRoot.querySelectorAll("[data-finance-subtab]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+            const next = btn.getAttribute("data-finance-subtab") || "overview";
+            if (ctx.state.financeSubTab !== next) {
+                ctx.state.financeSubTab = next;
+                ctx.render();
+                if (next === "ledger" && (!ctx.state.ledgerEntries || ctx.state.ledgerEntries.length === 0)) {
+                    try {
+                        await loadLedgerData(ctx);
+                        ctx.render();
+                    } catch {
+                        // ignore silent refresh error
+                    }
+                }
+            }
+        });
+    });
+
+    const cleanupShared = bindVaultSharedControls(viewRoot, ctx, getEffectiveFinanceSummary);
+    const cleanupLedger = ctx.state.financeSubTab === "ledger" ? bindLedgerView(viewRoot, ctx) : () => {};
 
     bindSalesPerformanceCard(viewRoot, ctx, () => loadFinanceTransactions(ctx));
 
@@ -783,20 +862,14 @@ export function bindFinanceView(rootEl, ctx) {
     viewRoot.querySelector("#btn-refresh-finance")?.addEventListener("click", async () => {
         ctx.state.financeLoading = true;
         try {
-            await Promise.all([loadFinanceSummary(ctx), loadFinanceTransactions(ctx)]);
-            showToast("Finance synced", "success");
+            await Promise.all([loadFinanceSummary(ctx), loadFinanceTransactions(ctx), loadLedgerData(ctx)]);
+            showToast("Data keuangan disinkronkan", "success");
         } catch (err) {
-            showToast(err?.message || "Failed syncing finance", "error");
+            showToast(err?.message || "Gagal menyinkronkan keuangan", "error");
         } finally {
             ctx.state.financeLoading = false;
             ctx.render();
         }
-    });
-
-    viewRoot.querySelectorAll("[data-open-quicklog]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            openQuickLogModal(ctx, btn.getAttribute("data-open-quicklog"));
-        });
     });
 
     viewRoot.querySelector("#tx-search-input")?.addEventListener("input", (e) => {
@@ -826,5 +899,7 @@ export function bindFinanceView(rootEl, ctx) {
     return () => {
         clearTimeout(searchTimer);
         cleanupSelects();
+        cleanupShared();
+        cleanupLedger();
     };
 }

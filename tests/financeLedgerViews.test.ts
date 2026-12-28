@@ -229,14 +229,14 @@ function makeState(overrides = {}) {
 }
 
 describe("Home Vault view (src/app/views/home.js)", () => {
-    it("renders live Bank Balance, Net Worth, channels, performance switcher + SVG chart, dynamic wallets, valuation math, matrix, and calculators", async () => {
+    it("renders live Bank Balance, Net Worth, channels, operational pulse, performance switcher + SVG chart, and recent orders", async () => {
         const { renderHomeView } = await import("../src/app/views/home.js");
         const html = renderHomeView({ state: makeState() });
 
-        // Hero Vault card
-        expect(html).toContain("Bank / Cash Balance");
-        expect(html).toContain("Business Net Worth");
-        expect(html).toContain("Asset Value");
+        // Hero Vault card (Indonesian matching zwush.store)
+        expect(html).toContain("Saldo Bank / Kas");
+        expect(html).toContain("Kekayaan Bersih");
+        expect(html).toContain("Nilai Aset Stok");
         expect(html).toContain("1.828.359");
         expect(html).toContain("2.104.097");
         expect(html).toContain("275.738");
@@ -244,10 +244,17 @@ describe("Home Vault view (src/app/views/home.js)", () => {
         expect(html).toContain("BANK");
         expect(html).not.toContain("DANA");
         expect(html).not.toContain("GOPAY");
-        expect(html).toContain("Capital Injected");
+        expect(html).toContain("Modal Disetor");
         expect(html).toContain("Total Prive");
-        expect(html).toContain("Reconcile Bank");
+        expect(html).toContain("Rekonsiliasi Bank");
         expect(html).toContain("1.704");
+
+        // Operational pulse & recent orders
+        expect(html).toContain("PENGUNJUNG LIVE");
+        expect(html).toContain("BUTUH TINDAKAN");
+        expect(html).toContain("STOK TOKEN GIFT");
+        expect(html).toContain("Pesanan Terbaru");
+        expect(html).toContain("ORD-ACT1");
 
         // Sales Performance switcher & SVG chart
         expect(html).toContain('data-set-range="day"');
@@ -259,17 +266,6 @@ describe("Home Vault view (src/app/views/home.js)", () => {
         expect(html).toContain('data-chart-idx="0"');
         expect(html).toContain("4.733.410");
 
-        // Dynamic account wallet + asset valuation + monthly matrix + calculators
-        expect(html).toContain("VaultBotDyn77");
-        expect(html).toContain("45,5");
-        expect(html).toContain("2.450");
-        expect(html).toContain("2026-12");
-        expect(html).toContain("Price Calculator");
-        expect(html).toContain('data-qty-step="-1"');
-        expect(html).toContain('data-qty-step="1"');
-        expect(html).toContain("Prive Calculator");
-        expect(html).toContain('data-zw-select="prive-month"');
-
         // Strictly zero native controls
         expect(html).not.toMatch(/<select\b/i);
         expect(html).not.toMatch(/<input[^>]*type\s*=\s*["']?(checkbox|range)\b/i);
@@ -277,7 +273,7 @@ describe("Home Vault view (src/app/views/home.js)", () => {
 });
 
 describe("Finance Suite view (src/app/views/finance.js)", () => {
-    it("loads summary and transactions with exact query params and renders ratios, HIVE/COIN categories only, OP/Giveaways, and tx log", async () => {
+    it("loads summary and transactions with exact query params and renders Bank Balance hero, ratios, HIVE/COIN, wallets/ledger, and calculators", async () => {
         const { loadFinanceSummary, loadFinanceTransactions, renderFinanceView } = await import(
             "../src/app/views/finance.js"
         );
@@ -322,7 +318,11 @@ describe("Finance Suite view (src/app/views/finance.js)", () => {
         expect(requestedUrls[1]).toContain("search=uuchi");
         expect(requestedUrls[1]).toContain("page=2");
 
-        const html = renderFinanceView({ state: makeState() });
+        // 1) Overview sub-tab: Bank Balance hero ALWAYS visible + P&L ratios, categories, expenses, matrix & tx log
+        const html = renderFinanceView({ state: makeState({ financeSubTab: "overview" }) });
+        expect(html).toContain("Saldo Bank / Kas");
+        expect(html).toContain("1.828.359");
+        expect(html).toContain("Rekonsiliasi Bank");
         expect(html).toContain("Investment &amp; Efficiency Ratios");
         expect(html).toContain("420.5%");
         expect(html).toContain("4.66x");
@@ -330,9 +330,26 @@ describe("Finance Suite view (src/app/views/finance.js)", () => {
         expect(html).toContain("Minecoin");
         expect(html).toContain("Proxy Renewal");
         expect(html).toContain("9 tok");
+        expect(html).toContain("2026-12");
         expect(html).toContain("COIN-ABCDEF12");
         expect(html).toContain('data-zw-select="tx-method"');
         expect(html).toContain('data-pill-action="tx-category"');
+
+        // 2) Ledger & Stock sub-tab: Wallets + Asset Valuation + Cash Ledger
+        const ledgerSubHtml = renderFinanceView({ state: makeState({ financeSubTab: "ledger" }) });
+        expect(ledgerSubHtml).toContain("Saldo Bank / Kas");
+        expect(ledgerSubHtml).toContain("VaultBotDyn77");
+        expect(ledgerSubHtml).toContain("45,5");
+        expect(ledgerSubHtml).toContain("2.450");
+        expect(ledgerSubHtml).toContain('data-zw-select="ledger-account"');
+
+        // 3) Calculators sub-tab: Price & Prive 70/30 Calculators
+        const calcSubHtml = renderFinanceView({ state: makeState({ financeSubTab: "calculators" }) });
+        expect(calcSubHtml).toContain("Kalkulator Harga Token");
+        expect(calcSubHtml).toContain('data-qty-step="-1"');
+        expect(calcSubHtml).toContain('data-qty-step="1"');
+        expect(calcSubHtml).toContain("Kalkulator Prive (70% / 30%)");
+        expect(calcSubHtml).toContain('data-zw-select="prive-month"');
 
         // Zero referrals and zero NAME category
         expect(html).not.toMatch(/referral/i);

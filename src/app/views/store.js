@@ -1531,45 +1531,89 @@ function renderHiveEventSaleCard(state) {
 }
 
 /**
- * Renders the Store & Settings management view.
+ * Renders the Store & Settings management view organized into clean sub-tabs.
  */
 export function renderStoreView(ctx) {
     const { state } = ctx;
+    const rawSub = state.storeSubTab;
+    const subTab =
+        rawSub === "catalog" || rawSub === "promos" || rawSub === "system" || rawSub === "all"
+            ? rawSub
+            : "all";
+
+    const subTabs = [
+        { key: "catalog", label: "Katalog & Akun" },
+        { key: "promos", label: "Promo & Tema" },
+        { key: "system", label: "Log & Sistem" },
+        { key: "all", label: "Semua" },
+    ];
+
+    const showCatalog = subTab === "catalog" || subTab === "all";
+    const showPromos = subTab === "promos" || subTab === "all";
+    const showSystem = subTab === "system" || subTab === "all";
+
     return `
       <div id="store-view-root" style="display:flex;flex-direction:column;gap:16px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
-            <h2 style="margin:0;font-size:18px;font-weight:900;">Store &amp; Settings</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Seasonal theme, Hive event sales, Minecoins catalog, Hive item customizer, GiftAccounts, vouchers, banners &amp; live logs</div>
+            <h2 style="margin:0;font-size:18px;font-weight:900;">Toko &amp; Pengaturan</h2>
+            <div style="font-size:12.5px;color:var(--text-muted);">Kelola katalog Hive &amp; Minecoins, akun gift, tema musiman, promo, voucher, dan log server</div>
           </div>
           <button type="button" id="btn-refresh-store" class="btn btn-sm btn-secondary btn-pill">
-            ${ICONS.refresh}<span>Refresh All</span>
+            ${ICONS.refresh}<span>Muat Ulang</span>
           </button>
         </div>
 
-        ${renderStorefrontThemeCard(state)}
-
-        ${renderHiveEventSaleCard(state)}
-
-        <div class="grid-2">
-          ${renderAccountsCard(state)}
-          ${renderStoreControlsCard(state)}
+        <div class="vault-subnav no-scrollbar" role="tablist" aria-label="Bagian Toko">
+          ${subTabs
+              .map(
+                  (t) => `
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected="${subTab === t.key ? "true" : "false"}"
+                      data-store-subtab="${t.key}"
+                      class="btn btn-sm ${subTab === t.key ? "btn-primary" : "btn-ghost"}"
+                      style="min-height:32px;padding:0 13px;border-radius:10px;"
+                    >${esc(t.label)}</button>
+                  `
+              )
+              .join("")}
         </div>
 
-        ${renderMinecoinsManagerCard(state)}
+        ${
+            showCatalog
+                ? `
+                  ${renderAccountsCard(state)}
+                  ${renderMinecoinsManagerCard(state)}
+                  ${renderHiveCatalogArchiveCard(state)}
+                `
+                : ""
+        }
 
-        ${renderHiveCatalogArchiveCard(state)}
+        ${
+            showPromos
+                ? `
+                  ${renderStorefrontThemeCard(state)}
+                  ${renderHiveEventSaleCard(state)}
+                  <div class="grid-2">
+                    ${renderVouchersCard(state)}
+                    ${renderBannersCard(state)}
+                  </div>
+                  ${renderLinkGeneratorCard(state)}
+                `
+                : ""
+        }
 
-        <div class="grid-2">
-          ${renderVouchersCard(state)}
-          ${renderBannersCard(state)}
-        </div>
-
-        ${renderLinkGeneratorCard(state)}
-
-        ${renderServerLogsCard(state)}
-
-        ${renderSecurityAndPushCards(state)}
+        ${
+            showSystem
+                ? `
+                  ${renderStoreControlsCard(state)}
+                  ${renderServerLogsCard(state)}
+                  ${renderSecurityAndPushCards(state)}
+                `
+                : ""
+        }
       </div>
     `;
 }
@@ -2137,6 +2181,16 @@ async function handleAccountAction(id, action, ctx) {
 export function bindStoreView(rootEl, ctx) {
     const viewRoot = rootEl.querySelector("#store-view-root");
     if (!viewRoot) return () => {};
+
+    viewRoot.querySelectorAll("[data-store-subtab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const next = btn.getAttribute("data-store-subtab") || "catalog";
+            if (ctx.state.storeSubTab !== next) {
+                ctx.state.storeSubTab = next;
+                ctx.render();
+            }
+        });
+    });
 
     const refreshLinkGenPreview = () => {
         const lg = getLinkGenState(ctx.state);

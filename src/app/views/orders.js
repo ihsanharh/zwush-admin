@@ -438,29 +438,29 @@ export function renderOrdersView(ctx) {
     const { state } = ctx;
     const actionCount = countOrdersNeedingAction(state.orders);
     const filterOpts = [
-        { value: "ALL", label: `All (${state.orders.length})` },
-        { value: "NEEDS_ACTION", label: `Needs Action (${actionCount})` },
-        { value: "PENDING_PAYMENT", label: "Pending" },
-        { value: "PROCESSING", label: "Processing" },
-        { value: "FAILED", label: "Failed" },
-        { value: "REFUND_REQUESTED", label: "Refund Req" },
-        { value: "SUCCESS", label: "Success" },
+        { value: "ALL", label: `Semua (${state.orders.length})` },
+        { value: "NEEDS_ACTION", label: `Butuh Tindakan (${actionCount})` },
+        { value: "PENDING_PAYMENT", label: "Menunggu Bayar" },
+        { value: "PROCESSING", label: "Diproses" },
+        { value: "FAILED", label: "Gagal" },
+        { value: "REFUND_REQUESTED", label: "Minta Refund" },
+        { value: "SUCCESS", label: "Selesai" },
     ];
     const sortOpts = [
-        { value: "NEEDS_FIRST", label: "Sort: Needs Action First" },
-        { value: "NEWEST", label: "Sort: Newest First" },
-        { value: "HIGHEST", label: "Sort: Highest Nominal" },
+        { value: "NEEDS_FIRST", label: "Urutkan: Butuh Tindakan Dulu" },
+        { value: "NEWEST", label: "Urutkan: Terbaru" },
+        { value: "HIGHEST", label: "Urutkan: Nominal Tertinggi" },
     ];
 
     return `
       <div id="orders-view-root" style="display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
-            <h2 style="margin:0;font-size:18px;font-weight:900;">Orders Queue</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Live order status, gamertag fixes, retries &amp; refunds</div>
+            <h2 style="margin:0;font-size:18px;font-weight:900;">Antrean Pesanan</h2>
+            <div style="font-size:12.5px;color:var(--text-muted);">Pantau status pesanan live, perbaiki Gamertag, kirim ulang &amp; proses refund</div>
           </div>
           <button type="button" id="btn-refresh-orders" class="btn btn-sm btn-secondary btn-pill">
-            ${ICONS.refresh}<span>${state.ordersLoading ? "Syncing..." : "Refresh"}</span>
+            ${ICONS.refresh}<span>${state.ordersLoading ? "Menyinkronkan..." : "Muat Ulang"}</span>
           </button>
         </div>
 
