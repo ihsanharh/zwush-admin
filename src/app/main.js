@@ -11,7 +11,13 @@ import {
 import { bindLedgerView, loadLedgerData, renderLedgerView } from "./views/ledger.js";
 import { bindOrdersView, countOrdersNeedingAction, loadOrdersData, renderOrdersView } from "./views/orders.js";
 import { bindStoreView, loadStoreData, renderStoreView } from "./views/store.js";
-import { bindLiveView, loadPresenceData, loadVisitorStats, renderLiveView } from "./views/live.js";
+import {
+    bindLiveView,
+    loadPresenceData,
+    loadVisitorProfiles,
+    loadVisitorStats,
+    renderLiveView,
+} from "./views/live.js";
 
 const POLL_INTERVAL_MS = 15_000;
 const STALE_AFTER_MS = 10_000;
@@ -32,7 +38,7 @@ const state = {
         byDevice: { mobile: 0, desktop: 0 },
         byStoreMode: { hive: 0, minecoins: 0 },
         visitors: [],
-        ttlSeconds: 45,
+        ttlSeconds: 120,
         serverTime: null,
     },
     presenceLoading: false,
@@ -44,6 +50,11 @@ const state = {
     visitorStatsRange: "24h",
     visitorStatsLoading: false,
     visitorStatsError: null,
+    visitorProfiles: null,
+    visitorProfileFilter: "all",
+    visitorProfileSearch: "",
+    visitorProfilesLoading: false,
+    visitorProfilesError: null,
 
     // Shared operational state
     orders: [],
@@ -167,6 +178,9 @@ async function refreshDashboardData({ quiet = false } = {}) {
             }
             if (state.activeTab === "live") {
                 tasks.push(loadVisitorStats(ctx));
+                if (state.liveSubTab === "profiles") {
+                    tasks.push(loadVisitorProfiles(ctx));
+                }
             }
             if (state.activeTab === "store" || state.activeTab === "home" || state.accounts.length === 0) {
                 tasks.push(loadStoreData(ctx));

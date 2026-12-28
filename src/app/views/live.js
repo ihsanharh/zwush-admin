@@ -1,5 +1,15 @@
 import { apiGet } from "../api.js";
-import { esc, fmtNum, ICONS, showToast } from "../components.js";
+import {
+    closeModal,
+    esc,
+    fmtDateTime,
+    fmtNum,
+    fmtRp,
+    ICONS,
+    openModal,
+    showToast,
+    statusBadge,
+} from "../components.js";
 
 const STATS_RANGES = [
     { key: "1h", label: "1H", fullLabel: "1 Hour", trendTitle: "Last 60 Minutes (10m steps)" },
@@ -153,7 +163,7 @@ export async function loadPresenceData(ctx) {
                 byDevice: res.byDevice || { mobile: 0, desktop: 0 },
                 byStoreMode: res.byStoreMode || { hive: 0, minecoins: 0 },
                 visitors: Array.isArray(res.visitors) ? res.visitors : [],
-                ttlSeconds: Number(res.ttlSeconds) || 45,
+                ttlSeconds: Number(res.ttlSeconds) || 120,
                 serverTime: res.serverTime || new Date().toISOString(),
             };
             state.presenceError = null;
@@ -194,6 +204,160 @@ export async function loadVisitorStats(ctx, rangeOverride) {
         state.visitorStatsError = err?.message || "Failed loading visitor analytics";
     } finally {
         state.visitorStatsLoading = false;
+    }
+}
+
+export async function loadVisitorProfiles(ctx) {
+    const { state } = ctx;
+    const filter = state.visitorProfileFilter || "all";
+    const search = state.visitorProfileSearch || "";
+    state.visitorProfilesLoading = true;
+    try {
+        const qs = new URLSearchParams({ filter, limit: "80" });
+        if (search.trim()) qs.set("search", search.trim());
+        const res = await apiGet(`/api/admin/presence/profiles?${qs.toString()}`);
+        if (res && res.success) {
+            state.visitorProfiles = {
+                knownCount: Number(res.knownCount) || 0,
+                guest24hCount: Number(res.guest24hCount) || 0,
+                profiles: Array.isArray(res.profiles) ? res.profiles : [],
+                serverTime: res.serverTime || new Date().toISOString(),
+            };
+            state.visitorProfilesError = null;
+        }
+    } catch (err) {
+        state.visitorProfilesError = err?.message || "Failed loading Last Seen profiles";
+    } finally {
+        state.visitorProfilesLoading = false;
+    }
+}
+
+function renderOrderRows(orders, showRecipient) {
+    if (!orders || orders.length === 0) {
+        return `<div style="font-size:12px;color:var(--text-muted);padding:10px 0;">None recorded yet.</div>`;
+    }
+    return `
+      <div style="display:grid;gap:7px;">
+        ${orders
+            .map(
+                (o) => `
+                  <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                    <div style="min-width:0;display:flex;flex-direction:column;gap:4px;">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <span style="font-size:13px;font-weight:800;color:var(--text-primary);">${esc(o.itemName)}</span>
+                        ${statusBadge(o.status)}
+                        ${
+                            showRecipient
+                                ? `<span class="badge badge-warning mono">To: ${esc(o.gamertag)}</span>`
+                                : ""
+                        }
+                      </div>
+                      <div class="mono" style="font-size:11px;color:var(--text-muted);">
+                        ${esc(o.id)} &middot; ${esc(fmtDateTime(o.createdAt))}
+                      </div>
+                    </div>
+                    <div class="mono" style="font-size:13px;font-weight:800;color:var(--text-primary);flex-shrink:0;">
+                      ${fmtRp(o.totalNominal)}
+                    </div>
+                  </div>
+                `
+            )
+            .join("")}
+      </div>
+    `;
+}
+
+async function openProfileDetailModal(profileKey) {
+    openModal(`
+      <div style="padding:20px;text-align:center;color:var(--text-secondary);font-size:13px;">
+        Loading visitor profile &amp; purchase history...
+      </div>
+    `);
+
+    try {
+        const res = await apiGet(`/api/admin/presence/profiles/${encodeURIComponent(profileKey)}`);
+        if (!res || !res.success || !res.profile) {
+            closeModal();
+            showToast("Visitor profile not found", "error");
+            return;
+        }
+        const prof = res.profile;
+        const selfOrders = Array.isArray(res.selfOrders) ? res.selfOrders : [];
+        const giftedOrders = Array.isArray(res.giftedOrders) ? res.giftedOrders : [];
+        const nowMs = res.serverTime ? new Date(res.serverTime).getTime() || Date.now() : Date.now();
+        const shortId = String(prof.visitorIds?.[0] || prof.profileKey || "").slice(-6).toUpperCase();
+        const displayName = prof.gamertag ? prof.gamertag : `Guest #${shortId}`;
+        const lastSeenRel = formatAgoShort(new Date(prof.lastSeenAt).getTime(), nowMs);
+
+        openModal(
+            `
+              <div style="padding:18px;display:flex;flex-direction:column;gap:14px;max-height:82vh;overflow-y:auto;">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <h2 style="margin:0;font-size:17px;font-weight:900;">${esc(displayName)}</h2>
+                      <span class="badge ${prof.isPermanent ? "badge-success" : "badge-neutral"}">
+                        ${prof.isPermanent ? "Permanent Gamertag" : "24h Web Guest"}
+                      </span>
+                    </div>
+                    <div class="mono" style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">
+                      Last seen ${esc(lastSeenRel)} (${esc(fmtDateTime(prof.lastSeenAt))})
+                    </div>
+                  </div>
+                  <button type="button" id="btn-close-profile-modal" class="btn btn-sm btn-ghost" aria-label="Close">Close</button>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;">
+                  <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                    <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">VISITS</div>
+                    <div class="mono" style="font-size:18px;font-weight:900;margin-top:2px;">${fmtNum(prof.visitCount)}x</div>
+                    <div style="font-size:11px;color:var(--text-secondary);">First: ${esc(formatShortDateWib(prof.firstSeenAt))}</div>
+                  </div>
+                  <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                    <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">BOUGHT FOR SELF</div>
+                    <div class="mono" style="font-size:18px;font-weight:900;margin-top:2px;color:var(--success);">${fmtNum(prof.selfPaidCount)}/${fmtNum(prof.selfOrderCount)}</div>
+                    <div class="mono" style="font-size:11px;color:var(--text-secondary);">${fmtRp(prof.selfSpendIdr)}</div>
+                  </div>
+                  <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                    <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">BOUGHT FOR OTHERS</div>
+                    <div class="mono" style="font-size:18px;font-weight:900;margin-top:2px;color:${prof.giftOrderCount > 0 ? "var(--warning)" : "var(--text-primary)"};">${fmtNum(prof.giftPaidCount)}/${fmtNum(prof.giftOrderCount)}</div>
+                    <div class="mono" style="font-size:11px;color:var(--text-secondary);">${fmtRp(prof.giftSpendIdr)}</div>
+                  </div>
+                  <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                    <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">DEVICE / REGION</div>
+                    <div style="font-size:14px;font-weight:800;margin-top:4px;">${prof.device === "desktop" ? "Desktop" : "Mobile"} &middot; ${esc(prof.country || prof.region || "ID")}</div>
+                    <div class="mono" style="font-size:11px;color:var(--text-secondary);">${fmtNum(prof.visitorIds?.length || 1)} browser${(prof.visitorIds?.length || 1) > 1 ? "s" : ""}</div>
+                  </div>
+                </div>
+
+                <div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                    <span style="font-size:13px;font-weight:800;color:var(--warning);">Purchased for Others (${fmtNum(giftedOrders.length)})</span>
+                    ${
+                        prof.giftedRecipients?.length
+                            ? `<span class="badge badge-warning mono">${esc(prof.giftedRecipients.join(", "))}</span>`
+                            : ""
+                    }
+                  </div>
+                  ${renderOrderRows(giftedOrders, true)}
+                </div>
+
+                <div>
+                  <div style="font-size:13px;font-weight:800;color:var(--success);margin-bottom:8px;">
+                    Purchased for Self (${fmtNum(selfOrders.length)})
+                  </div>
+                  ${renderOrderRows(selfOrders, false)}
+                </div>
+              </div>
+            `,
+            (modalEl) => {
+                const closeBtn = modalEl.querySelector("#btn-close-profile-modal");
+                if (closeBtn) closeBtn.addEventListener("click", closeModal);
+            }
+        );
+    } catch (err) {
+        closeModal();
+        showToast(err?.message || "Failed loading profile details", "error");
     }
 }
 
@@ -415,15 +579,20 @@ function renderTrafficStatsPanel(state) {
                 ${stats.frequentList
                     .map((v) => {
                         const shortVid = String(v.visitorId || "").slice(-6).toUpperCase();
-                        const label = v.gamertag ? v.gamertag : `Visitor #${shortVid}`;
+                        const label = v.gamertag ? v.gamertag : `Guest #${shortVid}`;
                         const isFrequent = Number(v.visitCount) >= 3;
                         const lastSeen = formatAgoShort(new Date(v.lastSeenAt).getTime(), nowMs);
                         const firstSeen = formatShortDateWib(v.firstSeenAt);
                         const reg = v.country || v.region || "ID";
                         const dev = v.device === "desktop" ? "Desktop" : "Mobile";
+                        const key = v.profileKey || v.visitorId;
 
                         return `
-                          <div style="padding:11px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                          <button
+                            type="button"
+                            data-open-profile="${esc(key)}"
+                            style="width:100%;text-align:left;cursor:pointer;padding:11px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;"
+                          >
                             <div style="min-width:0;display:flex;flex-direction:column;gap:5px;">
                               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                 <span style="font-size:13.5px;font-weight:800;color:var(--text-primary);">${esc(label)}</span>
@@ -439,9 +608,9 @@ function renderTrafficStatsPanel(state) {
                             </div>
                             <div class="mono" style="text-align:right;font-size:11.5px;color:var(--text-secondary);font-weight:700;flex-shrink:0;">
                               <div>${esc(lastSeen)}</div>
-                              <div style="font-size:10.5px;color:var(--text-muted);font-weight:500;">VID ${esc(shortVid)}</div>
+                              <div style="font-size:10.5px;color:var(--accent-text);font-weight:600;">View profile &rarr;</div>
                             </div>
-                          </div>
+                          </button>
                         `;
                     })
                     .join("")}
@@ -550,12 +719,166 @@ function renderTrafficStatsPanel(state) {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <div style="font-size:14px;font-weight:800;">Top Returning &amp; Frequent Visitors</div>
-            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Matched via first-party browser ID + saved Gamertag (${esc(rangeMeta.fullLabel)})</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Tap any visitor to view Last Seen &amp; Self vs Gifted purchases (${esc(rangeMeta.fullLabel)})</div>
           </div>
           <span class="badge badge-neutral mono">${fmtNum(stats.frequentList.length)} shown</span>
         </div>
         ${frequentHtml}
       </div>
+    `;
+}
+
+function renderLastSeenPanel(state) {
+    const data = state.visitorProfiles;
+    const filter = state.visitorProfileFilter || "all";
+    const search = state.visitorProfileSearch || "";
+
+    if (!data && state.visitorProfilesLoading) {
+        return `
+          <div class="surface" style="padding:36px 20px;text-align:center;color:var(--text-secondary);font-size:13px;">
+            Loading Last Seen profiles...
+          </div>
+        `;
+    }
+
+    const info = data || { knownCount: 0, guest24hCount: 0, profiles: [], serverTime: new Date().toISOString() };
+    const nowMs = info.serverTime ? new Date(info.serverTime).getTime() || Date.now() : Date.now();
+    const filterPills = [
+        { key: "all", label: `All (${fmtNum(info.knownCount + info.guest24hCount)})` },
+        { key: "known", label: `Gamertags Permanent (${fmtNum(info.knownCount)})` },
+        { key: "guests", label: `Web Guests 24h (${fmtNum(info.guest24hCount)})` },
+    ];
+
+    const listHtml =
+        info.profiles.length === 0
+            ? `
+              <div class="surface" style="padding:32px 20px;text-align:center;">
+                <div style="font-size:14px;font-weight:800;margin-bottom:6px;">No visitor profiles found</div>
+                <div style="font-size:12.5px;color:var(--text-secondary);max-width:440px;margin:0 auto;line-height:1.5;">
+                  Players who save their Gamertag are kept permanently with full Self vs Gifted-to-Others order history. Web guests without a Gamertag are kept for 24 hours.
+                </div>
+              </div>
+            `
+            : `
+              <div style="display:grid;gap:10px;">
+                ${info.profiles
+                    .map((prof) => {
+                        const shortId = String(prof.visitorIds?.[0] || prof.profileKey || "").slice(-6).toUpperCase();
+                        const title = prof.gamertag ? prof.gamertag : `Guest #${shortId}`;
+                        const lastSeenRel = formatAgoShort(new Date(prof.lastSeenAt).getTime(), nowMs);
+                        const lastSeenExact = fmtDateTime(prof.lastSeenAt);
+                        const firstSeen = formatShortDateWib(prof.firstSeenAt);
+                        const reg = prof.country || prof.region || "ID";
+                        const dev = prof.device === "desktop" ? "Desktop" : "Mobile";
+                        const visitCls =
+                            prof.visitCount >= 3 ? "badge-warning" : prof.visitCount >= 2 ? "badge-accent" : "badge-neutral";
+
+                        const recipientsPreview =
+                            prof.giftedRecipients && prof.giftedRecipients.length > 0
+                                ? prof.giftedRecipients.slice(0, 3).join(", ") +
+                                  (prof.giftedRecipients.length > 3 ? ` +${prof.giftedRecipients.length - 3}` : "")
+                                : "";
+
+                        return `
+                          <button
+                            type="button"
+                            data-open-profile="${esc(prof.profileKey)}"
+                            class="surface"
+                            style="width:100%;text-align:left;cursor:pointer;padding:14px 16px;border-left:3px solid ${prof.isPermanent ? "var(--success)" : "var(--border-strong)"};display:flex;flex-direction:column;gap:8px;"
+                          >
+                            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                              <div style="min-width:0;display:flex;flex-direction:column;gap:6px;">
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                  <span style="font-size:14.5px;font-weight:900;color:var(--text-primary);">${esc(title)}</span>
+                                  <span class="badge ${prof.isPermanent ? "badge-success" : "badge-neutral"}">
+                                    ${prof.isPermanent ? "Permanent" : "24h Guest"}
+                                  </span>
+                                  <span class="badge ${visitCls} mono">${fmtNum(prof.visitCount)}x visits</span>
+                                </div>
+
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                  ${
+                                      prof.selfOrderCount > 0
+                                          ? `<span class="badge badge-success mono">Self: ${fmtNum(prof.selfPaidCount)}/${fmtNum(prof.selfOrderCount)} (${fmtRp(prof.selfSpendIdr)})</span>`
+                                          : ""
+                                  }
+                                  ${
+                                      prof.giftOrderCount > 0
+                                          ? `<span class="badge badge-warning mono">For Others: ${fmtNum(prof.giftOrderCount)} &rarr; ${esc(recipientsPreview)}</span>`
+                                          : ""
+                                  }
+                                  ${
+                                      prof.totalOrderCount === 0
+                                          ? `<span style="font-size:11.5px;color:var(--text-muted);">No orders yet</span>`
+                                          : ""
+                                  }
+                                </div>
+                              </div>
+
+                              <div class="mono" style="text-align:right;font-size:11.5px;flex-shrink:0;">
+                                <div style="color:var(--text-primary);font-weight:800;">Last seen ${esc(lastSeenRel)}</div>
+                                <div style="color:var(--text-muted);font-size:10.5px;margin-top:2px;">${esc(lastSeenExact)}</div>
+                              </div>
+                            </div>
+
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-muted);">
+                              <span class="badge badge-neutral mono">${esc(reg)}</span>
+                              <span class="badge badge-neutral">${esc(dev)}</span>
+                              <span class="mono">First seen ${esc(firstSeen)}</span>
+                              <span style="margin-left:auto;color:var(--accent-text);font-weight:700;">Tap for purchase details &rarr;</span>
+                            </div>
+                          </button>
+                        `;
+                    })
+                    .join("")}
+              </div>
+            `;
+
+    return `
+      ${
+          state.visitorProfilesError
+              ? `<div class="surface" style="padding:12px 14px;border-color:var(--danger);color:var(--danger);font-size:12.5px;font-weight:700;">${esc(state.visitorProfilesError)}</div>`
+              : ""
+      }
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">GAMERTAG PROFILES (PERMANENT)</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:var(--success);">${fmtNum(info.knownCount)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Saved forever with Self &amp; Gifted orders</div>
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">WEB GUESTS (LAST 24H)</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;">${fmtNum(info.guest24hCount)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Auto-cleared after 24h (stats preserved)</div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          ${filterPills
+              .map(
+                  (fp) => `
+                    <button
+                      type="button"
+                      data-profile-filter="${fp.key}"
+                      class="btn btn-sm btn-pill ${filter === fp.key ? "btn-primary" : "btn-secondary"}"
+                    >${esc(fp.label)}</button>
+                  `
+              )
+              .join("")}
+        </div>
+        <input
+          type="search"
+          id="last-seen-search"
+          class="input"
+          value="${esc(search)}"
+          placeholder="Search gamertag or guest ID..."
+          style="max-width:240px;height:34px;font-size:12.5px;"
+        />
+      </div>
+
+      ${listHtml}
     `;
 }
 
@@ -567,18 +890,31 @@ export function renderLiveView(ctx) {
         byDevice: { mobile: 0, desktop: 0 },
         byStoreMode: { hive: 0, minecoins: 0 },
         visitors: [],
-        ttlSeconds: 45,
+        ttlSeconds: 120,
         serverTime: null,
     };
 
-    const subTab = state.liveSubTab === "stats" ? "stats" : "live";
+    const subTab =
+        state.liveSubTab === "stats" ? "stats" : state.liveSubTab === "profiles" ? "profiles" : "live";
     const refreshMs = state.liveRefreshMs ?? 5000;
     const refreshPills = [
         { ms: 5000, label: "5s" },
         { ms: 10000, label: "10s" },
         { ms: 0, label: "Paused" },
     ];
-    const busy = subTab === "stats" ? state.visitorStatsLoading : state.presenceLoading;
+    const busy =
+        subTab === "stats"
+            ? state.visitorStatsLoading
+            : subTab === "profiles"
+            ? state.visitorProfilesLoading
+            : state.presenceLoading;
+
+    const subtitle =
+        subTab === "stats"
+            ? "First-party unique visitors, WIB daily totals, and returning repeat visitor analytics"
+            : subTab === "profiles"
+            ? "Permanent Last Seen for Gamertag players (Self vs Gifted purchases) & 24h recent web guests"
+            : `Real-time 60s heartbeats + instant action updates from zwush.store (auto-expires after ${p.ttlSeconds}s)`;
 
     return `
       <div style="display:flex;flex-direction:column;gap:14px;">
@@ -590,11 +926,7 @@ export function renderLiveView(ctx) {
                 <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:-0.01em;">Live Storefront &amp; Traffic</h1>
               </div>
               <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">
-                ${
-                    subTab === "stats"
-                        ? "First-party unique visitors, WIB daily totals, and returning repeat visitor analytics"
-                        : `Real-time 15s heartbeats + instant action updates from zwush.store (auto-expires after ${p.ttlSeconds}s)`
-                }
+                ${esc(subtitle)}
               </div>
             </div>
 
@@ -625,44 +957,66 @@ export function renderLiveView(ctx) {
             </div>
           </div>
 
-          <div style="display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);align-self:flex-start;">
+          <div style="display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);align-self:flex-start;flex-wrap:wrap;">
             <button
               type="button"
               data-live-subtab="live"
               class="btn btn-sm btn-pill ${subTab === "live" ? "btn-primary" : "btn-ghost"}"
-              style="height:30px;padding:0 14px;font-size:12px;"
+              style="height:30px;padding:0 13px;font-size:12px;"
             >Live Now (${fmtNum(p.totalOnline)})</button>
             <button
               type="button"
               data-live-subtab="stats"
               class="btn btn-sm btn-pill ${subTab === "stats" ? "btn-primary" : "btn-ghost"}"
-              style="height:30px;padding:0 14px;font-size:12px;"
+              style="height:30px;padding:0 13px;font-size:12px;"
             >Traffic &amp; Returning</button>
+            <button
+              type="button"
+              data-live-subtab="profiles"
+              class="btn btn-sm btn-pill ${subTab === "profiles" ? "btn-primary" : "btn-ghost"}"
+              style="height:30px;padding:0 13px;font-size:12px;"
+            >Last Seen</button>
           </div>
         </div>
 
-        ${subTab === "stats" ? renderTrafficStatsPanel(state) : renderLiveNowPanel(state, p)}
+        ${
+            subTab === "stats"
+                ? renderTrafficStatsPanel(state)
+                : subTab === "profiles"
+                ? renderLastSeenPanel(state)
+                : renderLiveNowPanel(state, p)
+        }
       </div>
     `;
 }
 
 export function bindLiveView(root, ctx) {
     const { state, render } = ctx;
+    let searchDebounce = null;
 
     const onClick = async (e) => {
+        const openProfileBtn = e.target.closest("[data-open-profile]");
+        if (openProfileBtn) {
+            const key = openProfileBtn.getAttribute("data-open-profile");
+            if (key) void openProfileDetailModal(key);
+            return;
+        }
+
         const subTabBtn = e.target.closest("[data-live-subtab]");
         if (subTabBtn) {
-            const next = subTabBtn.getAttribute("data-live-subtab") === "stats" ? "stats" : "live";
+            const raw = subTabBtn.getAttribute("data-live-subtab");
+            const next = raw === "stats" ? "stats" : raw === "profiles" ? "profiles" : "live";
             if (state.liveSubTab !== next) {
                 state.liveSubTab = next;
                 render();
                 if (next === "stats") {
                     await loadVisitorStats(ctx);
-                    if (state.authenticated && state.activeTab === "live") render();
+                } else if (next === "profiles") {
+                    await loadVisitorProfiles(ctx);
                 } else {
                     await loadPresenceData(ctx);
-                    if (state.authenticated && state.activeTab === "live") render();
                 }
+                if (state.authenticated && state.activeTab === "live") render();
             }
             return;
         }
@@ -674,6 +1028,18 @@ export function bindLiveView(root, ctx) {
                 state.visitorStatsRange = nextRange;
                 render();
                 await loadVisitorStats(ctx, nextRange);
+                if (state.authenticated && state.activeTab === "live") render();
+            }
+            return;
+        }
+
+        const profFilterBtn = e.target.closest("[data-profile-filter]");
+        if (profFilterBtn) {
+            const nextFilter = profFilterBtn.getAttribute("data-profile-filter") || "all";
+            if (state.visitorProfileFilter !== nextFilter) {
+                state.visitorProfileFilter = nextFilter;
+                render();
+                await loadVisitorProfiles(ctx);
                 if (state.authenticated && state.activeTab === "live") render();
             }
             return;
@@ -697,29 +1063,48 @@ export function bindLiveView(root, ctx) {
             if (state.liveSubTab === "stats") {
                 await Promise.all([loadVisitorStats(ctx), loadPresenceData(ctx)]);
                 render();
-                if (state.visitorStatsError) {
-                    showToast(state.visitorStatsError, "error");
-                }
+                if (state.visitorStatsError) showToast(state.visitorStatsError, "error");
+            } else if (state.liveSubTab === "profiles") {
+                await Promise.all([loadVisitorProfiles(ctx), loadPresenceData(ctx)]);
+                render();
+                if (state.visitorProfilesError) showToast(state.visitorProfilesError, "error");
             } else {
                 await loadPresenceData(ctx);
                 render();
-                if (state.presenceError) {
-                    showToast(state.presenceError, "error");
-                }
+                if (state.presenceError) showToast(state.presenceError, "error");
             }
         }
     };
 
+    const onInput = (e) => {
+        if (e.target && e.target.id === "last-seen-search") {
+            state.visitorProfileSearch = e.target.value || "";
+            if (searchDebounce) clearTimeout(searchDebounce);
+            searchDebounce = setTimeout(async () => {
+                await loadVisitorProfiles(ctx);
+                if (state.authenticated && state.activeTab === "live" && state.liveSubTab === "profiles") {
+                    render();
+                    const el = document.getElementById("last-seen-search");
+                    if (el) {
+                        el.focus();
+                        el.setSelectionRange(el.value.length, el.value.length);
+                    }
+                }
+            }, 320);
+        }
+    };
+
     root.addEventListener("click", onClick);
+    root.addEventListener("input", onInput);
 
     let timer = null;
     const ms = state.liveRefreshMs ?? 5000;
-    if (ms > 0 && state.liveSubTab !== "stats") {
+    if (ms > 0 && state.liveSubTab === "live") {
         timer = setInterval(async () => {
             if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-            if (!state.authenticated || state.activeTab !== "live" || state.liveSubTab === "stats") return;
+            if (!state.authenticated || state.activeTab !== "live" || state.liveSubTab !== "live") return;
             await loadPresenceData(ctx);
-            if (state.authenticated && state.activeTab === "live") {
+            if (state.authenticated && state.activeTab === "live" && state.liveSubTab === "live") {
                 render();
             }
         }, ms);
@@ -727,6 +1112,8 @@ export function bindLiveView(root, ctx) {
 
     return () => {
         root.removeEventListener("click", onClick);
+        root.removeEventListener("input", onInput);
+        if (searchDebounce) clearTimeout(searchDebounce);
         if (timer) clearInterval(timer);
     };
 }
