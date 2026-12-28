@@ -11,7 +11,7 @@ import {
 import { bindLedgerView, loadLedgerData, renderLedgerView } from "./views/ledger.js";
 import { bindOrdersView, countOrdersNeedingAction, loadOrdersData, renderOrdersView } from "./views/orders.js";
 import { bindStoreView, loadStoreData, renderStoreView } from "./views/store.js";
-import { bindLiveView, loadPresenceData, renderLiveView } from "./views/live.js";
+import { bindLiveView, loadPresenceData, loadVisitorStats, renderLiveView } from "./views/live.js";
 
 const POLL_INTERVAL_MS = 15_000;
 const STALE_AFTER_MS = 10_000;
@@ -25,7 +25,7 @@ const state = {
     activeTab: "home",
     pushBanner: null,
 
-    // Live Storefront Visitors state
+    // Live Storefront Visitors & Traffic Analytics state
     presence: {
         totalOnline: 0,
         byStage: { browsing: 0, checkout: 0, qris: 0, done: 0, history: 0 },
@@ -37,8 +37,13 @@ const state = {
     },
     presenceLoading: false,
     presenceError: null,
+    liveSubTab: "live",
     liveFilter: "ALL",
     liveRefreshMs: 5000,
+    visitorStats: null,
+    visitorStatsRange: "24h",
+    visitorStatsLoading: false,
+    visitorStatsError: null,
 
     // Shared operational state
     orders: [],
@@ -159,6 +164,9 @@ async function refreshDashboardData({ quiet = false } = {}) {
             const tasks = [loadOrdersData(ctx)];
             if (state.activeTab === "live" || state.activeTab === "home") {
                 tasks.push(loadPresenceData(ctx));
+            }
+            if (state.activeTab === "live") {
+                tasks.push(loadVisitorStats(ctx));
             }
             if (state.activeTab === "store" || state.activeTab === "home" || state.accounts.length === 0) {
                 tasks.push(loadStoreData(ctx));

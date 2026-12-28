@@ -1,6 +1,15 @@
 import { apiGet } from "../api.js";
 import { esc, fmtNum, ICONS, showToast } from "../components.js";
 
+const STATS_RANGES = [
+    { key: "1h", label: "1H", fullLabel: "1 Hour", trendTitle: "Last 60 Minutes (10m steps)" },
+    { key: "24h", label: "24H", fullLabel: "24 Hours", trendTitle: "Last 24 Hours (WIB)" },
+    { key: "7d", label: "7D", fullLabel: "7 Days", trendTitle: "Last 7 Days (WIB)" },
+    { key: "30d", label: "1M", fullLabel: "1 Month", trendTitle: "Last 30 Days (WIB)" },
+    { key: "1y", label: "1Y", fullLabel: "1 Year", trendTitle: "Last 12 Months (WIB)" },
+    { key: "all", label: "All", fullLabel: "All Time", trendTitle: "All Time (12-Month Trend)" },
+];
+
 function formatDurationShort(ms) {
     const sec = Math.max(0, Math.floor(Number(ms || 0) / 1000));
     if (sec < 60) return `${sec}s`;
@@ -15,7 +24,28 @@ function formatAgoShort(tsMs, nowMs) {
     const sec = Math.max(0, Math.floor((nowMs - Number(tsMs || nowMs)) / 1000));
     if (sec <= 2) return "just now";
     if (sec < 60) return `${sec}s ago`;
-    return `${Math.floor(sec / 60)}m ago`;
+    const mins = Math.floor(sec / 60);
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    const days = Math.floor(hrs / 24);
+    return `${days}d ago`;
+}
+
+function formatShortDateWib(iso) {
+    if (!iso) return "-";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "-";
+    try {
+        return d.toLocaleDateString("en-GB", {
+            day: "2-digit",
+            month: "short",
+            year: "2-digit",
+            timeZone: "Asia/Jakarta",
+        });
+    } catch {
+        return iso.slice(0, 10);
+    }
 }
 
 function describeVisitorActivity(v) {
@@ -135,20 +165,40 @@ export async function loadPresenceData(ctx) {
     }
 }
 
-export function renderLiveView(ctx) {
+export async function loadVisitorStats(ctx, rangeOverride) {
     const { state } = ctx;
-    const p = state.presence || {
-        totalOnline: 0,
-        byStage: { browsing: 0, checkout: 0, qris: 0, done: 0, history: 0 },
-        byDevice: { mobile: 0, desktop: 0 },
-        byStoreMode: { hive: 0, minecoins: 0 },
-        visitors: [],
-        ttlSeconds: 45,
-        serverTime: null,
-    };
+    const range = rangeOverride || state.visitorStatsRange || "24h";
+    state.visitorStatsRange = range;
+    state.visitorStatsLoading = true;
+    try {
+        const res = await apiGet(`/api/admin/presence/stats?range=${encodeURIComponent(range)}`);
+        if (res && res.success) {
+            state.visitorStats = {
+                range: res.range || range,
+                uniqueVisitors: Number(res.uniqueVisitors) || 0,
+                newVisitors: Number(res.newVisitors) || 0,
+                returningVisitors: Number(res.returningVisitors) || 0,
+                frequentVisitors: Number(res.frequentVisitors) || 0,
+                returnRatePercent: Number(res.returnRatePercent) || 0,
+                todayWibUnique: Number(res.todayWibUnique) || 0,
+                byDevice: res.byDevice || { mobile: 0, desktop: 0 },
+                topRegions: Array.isArray(res.topRegions) ? res.topRegions : [],
+                windows: res.windows || { "1h": 0, "24h": 0, "7d": 0, "30d": 0, "1y": 0, all: 0 },
+                trend: Array.isArray(res.trend) ? res.trend : [],
+                frequentList: Array.isArray(res.frequentList) ? res.frequentList : [],
+                serverTime: res.serverTime || new Date().toISOString(),
+            };
+            state.visitorStatsError = null;
+        }
+    } catch (err) {
+        state.visitorStatsError = err?.message || "Failed loading visitor analytics";
+    } finally {
+        state.visitorStatsLoading = false;
+    }
+}
 
+function renderLiveNowPanel(state, p) {
     const filter = state.liveFilter || "ALL";
-    const refreshMs = state.liveRefreshMs ?? 5000;
     const nowMs = p.serverTime ? new Date(p.serverTime).getTime() || Date.now() : Date.now();
 
     const filteredVisitors = p.visitors.filter((v) => {
@@ -168,12 +218,6 @@ export function renderLiveView(ctx) {
         { key: "BROWSING", label: `Browsing (${(p.byStage?.browsing || 0) + (p.byStage?.history || 0)})` },
         { key: "MOBILE", label: `Mobile (${p.byDevice?.mobile || 0})` },
         { key: "DESKTOP", label: `Desktop (${p.byDevice?.desktop || 0})` },
-    ];
-
-    const refreshPills = [
-        { ms: 5000, label: "5s" },
-        { ms: 10000, label: "10s" },
-        { ms: 0, label: "Paused" },
     ];
 
     const listHtml =
@@ -243,83 +287,361 @@ export function renderLiveView(ctx) {
             `;
 
     return `
+      ${
+          state.presenceError
+              ? `<div class="surface" style="padding:12px 14px;border-color:var(--danger);color:var(--danger);font-size:12.5px;font-weight:700;">${esc(state.presenceError)}</div>`
+              : ""
+      }
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">ONLINE NOW</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${p.totalOnline > 0 ? "var(--success)" : "var(--text-primary)"};">${fmtNum(p.totalOnline)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byDevice?.mobile || 0)} mobile &middot; ${fmtNum(p.byDevice?.desktop || 0)} desktop</div>
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">BROWSING</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;">${fmtNum((p.byStage?.browsing || 0) + (p.byStage?.history || 0))}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byStoreMode?.hive || 0)} Hive &middot; ${fmtNum(p.byStoreMode?.minecoins || 0)} Minecoins</div>
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">IN CHECKOUT</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${(p.byStage?.checkout || 0) > 0 ? "var(--warning)" : "var(--text-primary)"};">${fmtNum(p.byStage?.checkout || 0)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Form opened</div>
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">PAYING QRIS</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${(p.byStage?.qris || 0) > 0 ? "var(--success)" : "var(--text-primary)"};">${fmtNum(p.byStage?.qris || 0)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byStage?.done || 0)} just completed</div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        ${filterPills
+            .map(
+                (fp) => `
+                  <button
+                    type="button"
+                    data-live-filter="${fp.key}"
+                    class="btn btn-sm btn-pill ${filter === fp.key ? "btn-primary" : "btn-secondary"}"
+                  >${esc(fp.label)}</button>
+                `
+            )
+            .join("")}
+      </div>
+
+      ${listHtml}
+    `;
+}
+
+function renderTrafficStatsPanel(state) {
+    const activeRange = state.visitorStatsRange || "24h";
+    const rangeMeta = STATS_RANGES.find((r) => r.key === activeRange) || STATS_RANGES[1];
+    const s = state.visitorStats;
+
+    if (!s && state.visitorStatsLoading) {
+        return `
+          <div class="surface" style="padding:36px 20px;text-align:center;color:var(--text-secondary);font-size:13px;">
+            Loading visitor traffic analytics...
+          </div>
+        `;
+    }
+
+    const stats = s || {
+        range: activeRange,
+        uniqueVisitors: 0,
+        newVisitors: 0,
+        returningVisitors: 0,
+        frequentVisitors: 0,
+        returnRatePercent: 0,
+        todayWibUnique: 0,
+        byDevice: { mobile: 0, desktop: 0 },
+        topRegions: [],
+        windows: { "1h": 0, "24h": 0, "7d": 0, "30d": 0, "1y": 0, all: 0 },
+        trend: [],
+        frequentList: [],
+        serverTime: new Date().toISOString(),
+    };
+
+    const nowMs = stats.serverTime ? new Date(stats.serverTime).getTime() || Date.now() : Date.now();
+    const trend = Array.isArray(stats.trend) ? stats.trend : [];
+    const maxTrend = Math.max(1, ...trend.map((pt) => Number(pt.uniqueVisitors) || 0));
+    const labelStep = trend.length > 20 ? 5 : trend.length > 12 ? 3 : trend.length > 8 ? 2 : 1;
+
+    const deviceTotal = (stats.byDevice?.mobile || 0) + (stats.byDevice?.desktop || 0);
+    const mobilePct = deviceTotal > 0 ? Math.round(((stats.byDevice?.mobile || 0) / deviceTotal) * 100) : 0;
+    const desktopPct = deviceTotal > 0 ? 100 - mobilePct : 0;
+    const oneTimeCount = Math.max(0, stats.uniqueVisitors - stats.returningVisitors);
+
+    const trendBarsHtml =
+        trend.length === 0
+            ? `<div style="font-size:12.5px;color:var(--text-muted);padding:20px 0;text-align:center;">No traffic recorded for this window yet.</div>`
+            : `
+              <div style="display:flex;align-items:flex-end;gap:${trend.length > 20 ? "3px" : "6px"};height:132px;padding-top:16px;">
+                ${trend
+                    .map((pt, idx) => {
+                        const val = Number(pt.uniqueVisitors) || 0;
+                        const pct = val > 0 ? Math.max(8, Math.round((val / maxTrend) * 100)) : 3;
+                        const showLabel = idx === 0 || idx === trend.length - 1 || idx % labelStep === 0;
+                        const barBg = val > 0 ? "var(--accent)" : "var(--border-subtle)";
+                        return `
+                          <div
+                            title="${esc(pt.label)}: ${val} unique visitor${val === 1 ? "" : "s"}"
+                            style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:5px;"
+                          >
+                            ${
+                                val > 0 && trend.length <= 12
+                                    ? `<span class="mono" style="font-size:10px;color:var(--text-secondary);font-weight:700;line-height:1;">${val}</span>`
+                                    : ""
+                            }
+                            <div style="width:100%;max-width:28px;height:${pct}%;border-radius:4px 4px 2px 2px;background:${barBg};opacity:${val > 0 ? "0.92" : "0.45"};transition:height .2s ease;"></div>
+                            <span class="mono" style="font-size:9.5px;color:var(--text-muted);white-space:nowrap;height:12px;line-height:12px;">${showLabel ? esc(pt.label) : ""}</span>
+                          </div>
+                        `;
+                    })
+                    .join("")}
+              </div>
+            `;
+
+    const frequentHtml =
+        stats.frequentList.length === 0
+            ? `
+              <div style="padding:22px 12px;text-align:center;color:var(--text-secondary);font-size:12.5px;line-height:1.5;">
+                No returning visitors recorded in this period yet. A visitor is marked <strong>Returning (2+)</strong> when the same browser comes back after 5+ minutes, and <strong>Frequent (3+)</strong> after 3 or more separate visits.
+              </div>
+            `
+            : `
+              <div style="display:grid;gap:8px;">
+                ${stats.frequentList
+                    .map((v) => {
+                        const shortVid = String(v.visitorId || "").slice(-6).toUpperCase();
+                        const label = v.gamertag ? v.gamertag : `Visitor #${shortVid}`;
+                        const isFrequent = Number(v.visitCount) >= 3;
+                        const lastSeen = formatAgoShort(new Date(v.lastSeenAt).getTime(), nowMs);
+                        const firstSeen = formatShortDateWib(v.firstSeenAt);
+                        const reg = v.country || v.region || "ID";
+                        const dev = v.device === "desktop" ? "Desktop" : "Mobile";
+
+                        return `
+                          <div style="padding:11px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                            <div style="min-width:0;display:flex;flex-direction:column;gap:5px;">
+                              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                <span style="font-size:13.5px;font-weight:800;color:var(--text-primary);">${esc(label)}</span>
+                                <span class="badge ${isFrequent ? "badge-warning" : "badge-accent"} mono">${isFrequent ? "Frequent" : "Returning"} &middot; ${fmtNum(v.visitCount)}x</span>
+                                ${v.qrisCount > 0 ? `<span class="badge badge-success mono">${fmtNum(v.qrisCount)} QRIS</span>` : ""}
+                                ${v.checkoutCount > 0 ? `<span class="badge badge-neutral mono">${fmtNum(v.checkoutCount)} checkout</span>` : ""}
+                              </div>
+                              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--text-muted);">
+                                <span class="badge badge-neutral mono">${esc(reg)}</span>
+                                <span class="badge badge-neutral">${esc(dev)}</span>
+                                <span class="mono">First seen ${esc(firstSeen)}</span>
+                              </div>
+                            </div>
+                            <div class="mono" style="text-align:right;font-size:11.5px;color:var(--text-secondary);font-weight:700;flex-shrink:0;">
+                              <div>${esc(lastSeen)}</div>
+                              <div style="font-size:10.5px;color:var(--text-muted);font-weight:500;">VID ${esc(shortVid)}</div>
+                            </div>
+                          </div>
+                        `;
+                    })
+                    .join("")}
+              </div>
+            `;
+
+    return `
+      ${
+          state.visitorStatsError
+              ? `<div class="surface" style="padding:12px 14px;border-color:var(--danger);color:var(--danger);font-size:12.5px;font-weight:700;">${esc(state.visitorStatsError)}</div>`
+              : ""
+      }
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <div style="display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);flex-wrap:wrap;">
+          ${STATS_RANGES.map(
+              (r) => `
+                <button
+                  type="button"
+                  data-stats-range="${r.key}"
+                  class="btn btn-sm btn-pill ${activeRange === r.key ? "btn-primary" : "btn-ghost"}"
+                  style="height:28px;padding:0 11px;font-size:11.5px;"
+                >${r.label}</button>
+              `
+          ).join("")}
+        </div>
+        <span class="badge badge-neutral mono" style="font-size:11px;">Today (WIB): ${fmtNum(stats.todayWibUnique)} unique</span>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:8px;">
+        ${STATS_RANGES.map((r) => {
+            const val = Number(stats.windows?.[r.key]) || 0;
+            const isActive = activeRange === r.key;
+            return `
+              <button
+                type="button"
+                data-stats-range="${r.key}"
+                class="surface"
+                style="padding:10px 12px;text-align:left;cursor:pointer;border-color:${isActive ? "var(--accent)" : "var(--border-subtle)"};background:${isActive ? "var(--accent-soft)" : "var(--bg-surface)"};"
+              >
+                <div style="font-size:10.5px;font-weight:800;color:${isActive ? "var(--accent-text)" : "var(--text-muted)"};letter-spacing:0.03em;">${r.fullLabel.toUpperCase()}</div>
+                <div class="mono" style="font-size:20px;font-weight:900;margin-top:3px;color:var(--text-primary);">${fmtNum(val)}</div>
+              </button>
+            `;
+        }).join("")}
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">UNIQUE (${esc(rangeMeta.label)})</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:var(--accent-text);">${fmtNum(stats.uniqueVisitors)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Today WIB: ${fmtNum(stats.todayWibUnique)}</div>
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">RETURNING (2+)</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${stats.returningVisitors > 0 ? "var(--success)" : "var(--text-primary)"};">${fmtNum(stats.returningVisitors)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${stats.returnRatePercent}% return rate</div>
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">FREQUENT (3+)</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${stats.frequentVisitors > 0 ? "var(--warning)" : "var(--text-primary)"};">${fmtNum(stats.frequentVisitors)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Regular visitors</div>
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">${activeRange === "all" ? "ONE-TIME (1x)" : "NEW VISITORS"}</div>
+          <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;">${fmtNum(activeRange === "all" ? oneTimeCount : stats.newVisitors)}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${mobilePct}% mobile &middot; ${desktopPct}% desktop</div>
+        </div>
+      </div>
+
+      <div class="surface" style="padding:16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+          <div style="font-size:13.5px;font-weight:800;">${esc(rangeMeta.trendTitle)}</div>
+          <span class="badge badge-neutral mono">Peak: ${fmtNum(trend.length ? Math.max(...trend.map((t) => t.uniqueVisitors || 0)) : 0)}</span>
+        </div>
+        ${trendBarsHtml}
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;">
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:12px;font-weight:800;color:var(--text-secondary);margin-bottom:10px;">TOP REGIONS (${esc(rangeMeta.label)})</div>
+          ${
+              stats.topRegions.length === 0
+                  ? `<div style="font-size:12px;color:var(--text-muted);">No region data yet.</div>`
+                  : `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${stats.topRegions
+                          .map((r) => `<span class="badge badge-neutral mono">${esc(r.region)} &middot; ${fmtNum(r.count)}</span>`)
+                          .join("")}
+                    </div>`
+          }
+        </div>
+        <div class="surface" style="padding:14px;">
+          <div style="font-size:12px;font-weight:800;color:var(--text-secondary);margin-bottom:10px;">DEVICE SPLIT (${esc(rangeMeta.label)})</div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;">
+            <span>Mobile <strong class="mono">${fmtNum(stats.byDevice?.mobile || 0)}</strong> (${mobilePct}%)</span>
+            <span>Desktop <strong class="mono">${fmtNum(stats.byDevice?.desktop || 0)}</strong> (${desktopPct}%)</span>
+          </div>
+          <div style="height:8px;border-radius:999px;background:var(--bg-elevated);overflow:hidden;display:flex;">
+            <div style="width:${mobilePct}%;background:var(--accent);"></div>
+            <div style="width:${desktopPct}%;background:var(--success);"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="surface" style="padding:16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <div>
+            <div style="font-size:14px;font-weight:800;">Top Returning &amp; Frequent Visitors</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Matched via first-party browser ID + saved Gamertag (${esc(rangeMeta.fullLabel)})</div>
+          </div>
+          <span class="badge badge-neutral mono">${fmtNum(stats.frequentList.length)} shown</span>
+        </div>
+        ${frequentHtml}
+      </div>
+    `;
+}
+
+export function renderLiveView(ctx) {
+    const { state } = ctx;
+    const p = state.presence || {
+        totalOnline: 0,
+        byStage: { browsing: 0, checkout: 0, qris: 0, done: 0, history: 0 },
+        byDevice: { mobile: 0, desktop: 0 },
+        byStoreMode: { hive: 0, minecoins: 0 },
+        visitors: [],
+        ttlSeconds: 45,
+        serverTime: null,
+    };
+
+    const subTab = state.liveSubTab === "stats" ? "stats" : "live";
+    const refreshMs = state.liveRefreshMs ?? 5000;
+    const refreshPills = [
+        { ms: 5000, label: "5s" },
+        { ms: 10000, label: "10s" },
+        { ms: 0, label: "Paused" },
+    ];
+    const busy = subTab === "stats" ? state.visitorStatsLoading : state.presenceLoading;
+
+    return `
       <div style="display:flex;flex-direction:column;gap:14px;">
-        <div class="surface" style="padding:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-          <div style="min-width:0;">
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span style="width:9px;height:9px;border-radius:999px;background:${p.totalOnline > 0 ? "var(--success)" : "var(--text-muted)"};display:inline-block;flex-shrink:0;"></span>
-              <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:-0.01em;">Live Storefront Visitors</h1>
+        <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="width:9px;height:9px;border-radius:999px;background:${p.totalOnline > 0 ? "var(--success)" : "var(--text-muted)"};display:inline-block;flex-shrink:0;"></span>
+                <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:-0.01em;">Live Storefront &amp; Traffic</h1>
+              </div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">
+                ${
+                    subTab === "stats"
+                        ? "First-party unique visitors, WIB daily totals, and returning repeat visitor analytics"
+                        : `Real-time 15s heartbeats + instant action updates from zwush.store (auto-expires after ${p.ttlSeconds}s)`
+                }
+              </div>
             </div>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">
-              Real-time 15s heartbeats + instant action updates from zwush.store (auto-expires after ${p.ttlSeconds}s)
-            </div>
-          </div>
 
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div style="display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
-              ${refreshPills
-                  .map(
-                      (rp) => `
-                        <button
-                          type="button"
-                          data-live-refresh="${rp.ms}"
-                          class="btn btn-sm btn-pill ${refreshMs === rp.ms ? "btn-primary" : "btn-ghost"}"
-                          style="height:28px;padding:0 10px;font-size:11.5px;"
-                        >${rp.label}</button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${
+                  subTab === "live"
+                      ? `
+                        <div style="display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                          ${refreshPills
+                              .map(
+                                  (rp) => `
+                                    <button
+                                      type="button"
+                                      data-live-refresh="${rp.ms}"
+                                      class="btn btn-sm btn-pill ${refreshMs === rp.ms ? "btn-primary" : "btn-ghost"}"
+                                      style="height:28px;padding:0 10px;font-size:11.5px;"
+                                    >${rp.label}</button>
+                                  `
+                              )
+                              .join("")}
+                        </div>
                       `
-                  )
-                  .join("")}
+                      : ""
+              }
+              <button type="button" id="btn-live-refresh-now" class="btn btn-sm btn-secondary" ${busy ? "disabled" : ""}>
+                ${ICONS.refresh}<span>${busy ? "Syncing..." : "Refresh"}</span>
+              </button>
             </div>
-            <button type="button" id="btn-live-refresh-now" class="btn btn-sm btn-secondary" ${state.presenceLoading ? "disabled" : ""}>
-              ${ICONS.refresh}<span>${state.presenceLoading ? "Syncing..." : "Refresh"}</span>
-            </button>
+          </div>
+
+          <div style="display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);align-self:flex-start;">
+            <button
+              type="button"
+              data-live-subtab="live"
+              class="btn btn-sm btn-pill ${subTab === "live" ? "btn-primary" : "btn-ghost"}"
+              style="height:30px;padding:0 14px;font-size:12px;"
+            >Live Now (${fmtNum(p.totalOnline)})</button>
+            <button
+              type="button"
+              data-live-subtab="stats"
+              class="btn btn-sm btn-pill ${subTab === "stats" ? "btn-primary" : "btn-ghost"}"
+              style="height:30px;padding:0 14px;font-size:12px;"
+            >Traffic &amp; Returning</button>
           </div>
         </div>
 
-        ${
-            state.presenceError
-                ? `<div class="surface" style="padding:12px 14px;border-color:var(--danger);color:var(--danger);font-size:12.5px;font-weight:700;">${esc(state.presenceError)}</div>`
-                : ""
-        }
-
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
-          <div class="surface" style="padding:14px;">
-            <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">ONLINE NOW</div>
-            <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${p.totalOnline > 0 ? "var(--success)" : "var(--text-primary)"};">${fmtNum(p.totalOnline)}</div>
-            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byDevice?.mobile || 0)} mobile &middot; ${fmtNum(p.byDevice?.desktop || 0)} desktop</div>
-          </div>
-          <div class="surface" style="padding:14px;">
-            <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">BROWSING</div>
-            <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;">${fmtNum((p.byStage?.browsing || 0) + (p.byStage?.history || 0))}</div>
-            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byStoreMode?.hive || 0)} Hive &middot; ${fmtNum(p.byStoreMode?.minecoins || 0)} Minecoins</div>
-          </div>
-          <div class="surface" style="padding:14px;">
-            <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">IN CHECKOUT</div>
-            <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${(p.byStage?.checkout || 0) > 0 ? "var(--warning)" : "var(--text-primary)"};">${fmtNum(p.byStage?.checkout || 0)}</div>
-            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Form opened</div>
-          </div>
-          <div class="surface" style="padding:14px;">
-            <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">PAYING QRIS</div>
-            <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${(p.byStage?.qris || 0) > 0 ? "var(--success)" : "var(--text-primary)"};">${fmtNum(p.byStage?.qris || 0)}</div>
-            <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byStage?.done || 0)} just completed</div>
-          </div>
-        </div>
-
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          ${filterPills
-              .map(
-                  (fp) => `
-                    <button
-                      type="button"
-                      data-live-filter="${fp.key}"
-                      class="btn btn-sm btn-pill ${filter === fp.key ? "btn-primary" : "btn-secondary"}"
-                    >${esc(fp.label)}</button>
-                  `
-              )
-              .join("")}
-        </div>
-
-        ${listHtml}
+        ${subTab === "stats" ? renderTrafficStatsPanel(state) : renderLiveNowPanel(state, p)}
       </div>
     `;
 }
@@ -328,6 +650,35 @@ export function bindLiveView(root, ctx) {
     const { state, render } = ctx;
 
     const onClick = async (e) => {
+        const subTabBtn = e.target.closest("[data-live-subtab]");
+        if (subTabBtn) {
+            const next = subTabBtn.getAttribute("data-live-subtab") === "stats" ? "stats" : "live";
+            if (state.liveSubTab !== next) {
+                state.liveSubTab = next;
+                render();
+                if (next === "stats") {
+                    await loadVisitorStats(ctx);
+                    if (state.authenticated && state.activeTab === "live") render();
+                } else {
+                    await loadPresenceData(ctx);
+                    if (state.authenticated && state.activeTab === "live") render();
+                }
+            }
+            return;
+        }
+
+        const rangeBtn = e.target.closest("[data-stats-range]");
+        if (rangeBtn) {
+            const nextRange = rangeBtn.getAttribute("data-stats-range") || "24h";
+            if (state.visitorStatsRange !== nextRange || !state.visitorStats) {
+                state.visitorStatsRange = nextRange;
+                render();
+                await loadVisitorStats(ctx, nextRange);
+                if (state.authenticated && state.activeTab === "live") render();
+            }
+            return;
+        }
+
         const filterBtn = e.target.closest("[data-live-filter]");
         if (filterBtn) {
             state.liveFilter = filterBtn.getAttribute("data-live-filter") || "ALL";
@@ -343,10 +694,18 @@ export function bindLiveView(root, ctx) {
         }
 
         if (e.target.closest("#btn-live-refresh-now")) {
-            await loadPresenceData(ctx);
-            render();
-            if (state.presenceError) {
-                showToast(state.presenceError, "error");
+            if (state.liveSubTab === "stats") {
+                await Promise.all([loadVisitorStats(ctx), loadPresenceData(ctx)]);
+                render();
+                if (state.visitorStatsError) {
+                    showToast(state.visitorStatsError, "error");
+                }
+            } else {
+                await loadPresenceData(ctx);
+                render();
+                if (state.presenceError) {
+                    showToast(state.presenceError, "error");
+                }
             }
         }
     };
@@ -355,10 +714,10 @@ export function bindLiveView(root, ctx) {
 
     let timer = null;
     const ms = state.liveRefreshMs ?? 5000;
-    if (ms > 0) {
+    if (ms > 0 && state.liveSubTab !== "stats") {
         timer = setInterval(async () => {
             if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-            if (!state.authenticated || state.activeTab !== "live") return;
+            if (!state.authenticated || state.activeTab !== "live" || state.liveSubTab === "stats") return;
             await loadPresenceData(ctx);
             if (state.authenticated && state.activeTab === "live") {
                 render();
@@ -371,3 +730,4 @@ export function bindLiveView(root, ctx) {
         if (timer) clearInterval(timer);
     };
 }
+
