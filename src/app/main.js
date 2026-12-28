@@ -11,6 +11,7 @@ import {
 import { bindLedgerView, loadLedgerData, renderLedgerView } from "./views/ledger.js";
 import { bindOrdersView, countOrdersNeedingAction, loadOrdersData, renderOrdersView } from "./views/orders.js";
 import { bindStoreView, loadStoreData, renderStoreView } from "./views/store.js";
+import { bindLiveView, loadPresenceData, renderLiveView } from "./views/live.js";
 
 const POLL_INTERVAL_MS = 15_000;
 const STALE_AFTER_MS = 10_000;
@@ -23,6 +24,21 @@ const state = {
     pinSubmitting: false,
     activeTab: "home",
     pushBanner: null,
+
+    // Live Storefront Visitors state
+    presence: {
+        totalOnline: 0,
+        byStage: { browsing: 0, checkout: 0, qris: 0, done: 0, history: 0 },
+        byDevice: { mobile: 0, desktop: 0 },
+        byStoreMode: { hive: 0, minecoins: 0 },
+        visitors: [],
+        ttlSeconds: 45,
+        serverTime: null,
+    },
+    presenceLoading: false,
+    presenceError: null,
+    liveFilter: "ALL",
+    liveRefreshMs: 5000,
 
     // Shared operational state
     orders: [],
@@ -116,6 +132,7 @@ function resolveRouteFromUrl(rawUrl) {
         const orderId = u.searchParams.get("id");
         let tab = "home";
         if (path.startsWith("/orders")) tab = "orders";
+        else if (path.startsWith("/live") || path.startsWith("/visitors")) tab = "live";
         else if (path.startsWith("/finance")) tab = "finance";
         else if (path.startsWith("/ledger") || path.startsWith("/inventory")) tab = "ledger";
         else if (path.startsWith("/store") || path.startsWith("/settings")) tab = "store";
@@ -140,6 +157,9 @@ async function refreshDashboardData({ quiet = false } = {}) {
     syncInFlight = (async () => {
         try {
             const tasks = [loadOrdersData(ctx)];
+            if (state.activeTab === "live" || state.activeTab === "home") {
+                tasks.push(loadPresenceData(ctx));
+            }
             if (state.activeTab === "store" || state.activeTab === "home" || state.accounts.length === 0) {
                 tasks.push(loadStoreData(ctx));
             }
@@ -349,12 +369,14 @@ async function submitPinLogin() {
 
 function renderShell(root) {
     const actionBadge = countOrdersNeedingAction(state.orders);
+    const liveOnlineBadge = state.presence?.totalOnline || 0;
     const totalTokens = state.accountsSummary?.totalTokens ?? 0;
     const isLight = getTheme() === "light";
 
     const navItems = [
         { key: "home", label: "Home", icon: ICONS.home },
-        { key: "orders", label: "Orders", icon: ICONS.orders, badge: actionBadge },
+        { key: "orders", label: "Orders", icon: ICONS.orders, badge: actionBadge, badgeTone: "danger" },
+        { key: "live", label: "Live", icon: ICONS.live, badge: liveOnlineBadge, badgeTone: "success" },
         { key: "finance", label: "Finance", icon: ICONS.finance },
         { key: "ledger", label: "Ledger", icon: ICONS.ledger },
         { key: "store", label: "Store", icon: ICONS.store },
@@ -365,6 +387,8 @@ function renderShell(root) {
             ? renderHomeView(ctx)
             : state.activeTab === "orders"
             ? renderOrdersView(ctx)
+            : state.activeTab === "live"
+            ? renderLiveView(ctx)
             : state.activeTab === "finance"
             ? renderFinanceView(ctx)
             : state.activeTab === "ledger"
@@ -390,10 +414,11 @@ function renderShell(root) {
               ${navItems
                   .map((n) => {
                       const active = state.activeTab === n.key;
+                      const badgeCls = n.badgeTone === "success" ? "badge-success" : "badge-danger";
                       return `
                         <button type="button" data-nav="${n.key}" class="btn btn-sm btn-pill ${active ? "btn-primary" : "btn-ghost"}">
                           ${n.icon}<span>${n.label}</span>
-                          ${n.badge ? `<span class="badge badge-danger" style="padding:1px 6px;">${n.badge}</span>` : ""}
+                          ${n.badge ? `<span class="badge ${badgeCls}" style="padding:1px 6px;">${n.badge}</span>` : ""}
                         </button>
                       `;
                   })
@@ -417,16 +442,17 @@ function renderShell(root) {
           ${navItems
               .map((n) => {
                   const active = state.activeTab === n.key;
+                  const badgeBg = n.badgeTone === "success" ? "var(--success)" : "var(--danger)";
                   return `
                     <button
                       type="button"
                       data-nav="${n.key}"
-                      style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 2px;border-radius:9999px;font-size:11.5px;font-weight:700;position:relative;${active ? "background:var(--accent-soft);color:var(--accent-text);" : "color:var(--text-muted);"}"
+                      style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 2px;border-radius:9999px;font-size:11px;font-weight:700;position:relative;${active ? "background:var(--accent-soft);color:var(--accent-text);" : "color:var(--text-muted);"}"
                     >
                       ${n.icon}<span>${n.label}</span>
                       ${
                           n.badge
-                              ? `<span style="position:absolute;top:2px;right:10px;background:var(--danger);color:#FFF;border-radius:99px;padding:0 5px;font-size:11px;font-weight:800;">${n.badge}</span>`
+                              ? `<span style="position:absolute;top:2px;right:6px;background:${badgeBg};color:#FFF;border-radius:99px;padding:0 5px;font-size:10.5px;font-weight:800;">${n.badge}</span>`
                               : ""
                       }
                     </button>
@@ -441,6 +467,8 @@ function renderShell(root) {
         activeViewCleanup = bindHomeView(root, ctx);
     } else if (state.activeTab === "orders") {
         activeViewCleanup = bindOrdersView(root, ctx);
+    } else if (state.activeTab === "live") {
+        activeViewCleanup = bindLiveView(root, ctx);
     } else if (state.activeTab === "finance") {
         activeViewCleanup = bindFinanceView(root, ctx);
     } else if (state.activeTab === "ledger") {

@@ -571,7 +571,7 @@ tr:last-child td { border-bottom: none; }
   right: 14px;
   bottom: calc(12px + env(safe-area-inset-bottom));
   z-index: 50;
-  max-width: 440px;
+  max-width: 480px;
   margin: 0 auto;
   padding: 6px;
   border-radius: 9999px;
@@ -581,7 +581,7 @@ tr:last-child td { border-bottom: none; }
   border: 1px solid var(--border-strong);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 
 /* Modals / Mobile Bottom Sheets */

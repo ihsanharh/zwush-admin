@@ -83,7 +83,7 @@ describe("zwush-admin UI custom controls constraint", () => {
         expect(css).not.toContain("overflow-x: hidden;");
         expect(css).toContain("min-height: 100dvh;");
         expect(css).toContain("max-height: 90dvh;");
-        expect(css).toContain("grid-template-columns: repeat(5, minmax(0, 1fr));");
+        expect(css).toContain("grid-template-columns: repeat(6, minmax(0, 1fr));");
         expect(css).toMatch(/@media \(min-width: 900px\)\s*\{\s*\.grid-split\s*\{/);
     });
 });
