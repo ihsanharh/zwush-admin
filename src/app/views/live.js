@@ -898,9 +898,9 @@ export function renderLiveView(ctx) {
         state.liveSubTab === "stats" ? "stats" : state.liveSubTab === "profiles" ? "profiles" : "live";
     const refreshMs = state.liveRefreshMs ?? 5000;
     const refreshPills = [
-        { ms: 5000, label: "5d" },
-        { ms: 10000, label: "10d" },
-        { ms: 0, label: "Jeda" },
+        { ms: 5000, label: "5s" },
+        { ms: 10000, label: "10s" },
+        { ms: 0, label: "Paused" },
     ];
     const busy =
         subTab === "stats"
@@ -911,10 +911,10 @@ export function renderLiveView(ctx) {
 
     const subtitle =
         subTab === "stats"
-            ? "Pengunjung unik, total harian WIB, serta deteksi pengunjung balik & langganan"
+            ? "First-party unique visitors, WIB daily totals, and returning repeat visitor analytics"
             : subTab === "profiles"
-            ? "Terakhir dilihat permanen untuk pemain ber-Gamertag (beli sendiri vs untuk orang lain) & tamu 24 jam"
-            : `Detak otomatis tiap 60 detik + update aksi instan dari zwush.store (kedaluwarsa ${p.ttlSeconds}d)`;
+            ? "Permanent Last Seen for Gamertag players (Self vs Gifted purchases) & 24h recent web guests"
+            : `Real-time 60s heartbeats + instant action updates from zwush.store (auto-expires after ${p.ttlSeconds}s)`;
 
     return `
       <div style="display:flex;flex-direction:column;gap:14px;">
@@ -923,7 +923,7 @@ export function renderLiveView(ctx) {
             <div style="min-width:0;">
               <div style="display:flex;align-items:center;gap:8px;">
                 <span style="width:9px;height:9px;border-radius:999px;background:${p.totalOnline > 0 ? "var(--success)" : "var(--text-muted)"};display:inline-block;flex-shrink:0;"></span>
-                <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:-0.01em;">Pengunjung Live &amp; Traffic</h1>
+                <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:-0.01em;">Live Storefront &amp; Traffic</h1>
               </div>
               <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">
                 ${esc(subtitle)}
@@ -952,36 +952,30 @@ export function renderLiveView(ctx) {
                       : ""
               }
               <button type="button" id="btn-live-refresh-now" class="btn btn-sm btn-secondary" ${busy ? "disabled" : ""}>
-                ${ICONS.refresh}<span>${busy ? "Menyinkronkan..." : "Muat Ulang"}</span>
+                ${ICONS.refresh}<span>${busy ? "Syncing..." : "Refresh"}</span>
               </button>
             </div>
           </div>
 
-          <div class="vault-subnav no-scrollbar" role="tablist" aria-label="Bagian Pengunjung Live">
+          <div style="display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);align-self:flex-start;flex-wrap:wrap;">
             <button
               type="button"
-              role="tab"
-              aria-selected="${subTab === "live" ? "true" : "false"}"
               data-live-subtab="live"
-              class="btn btn-sm ${subTab === "live" ? "btn-primary" : "btn-ghost"}"
-              style="min-height:32px;padding:0 13px;border-radius:10px;font-size:12px;"
-            >Live Sekarang (${fmtNum(p.totalOnline)})</button>
+              class="btn btn-sm btn-pill ${subTab === "live" ? "btn-primary" : "btn-ghost"}"
+              style="height:30px;padding:0 13px;font-size:12px;"
+            >Live Now (${fmtNum(p.totalOnline)})</button>
             <button
               type="button"
-              role="tab"
-              aria-selected="${subTab === "stats" ? "true" : "false"}"
               data-live-subtab="stats"
-              class="btn btn-sm ${subTab === "stats" ? "btn-primary" : "btn-ghost"}"
-              style="min-height:32px;padding:0 13px;border-radius:10px;font-size:12px;"
-            >Statistik Traffic</button>
+              class="btn btn-sm btn-pill ${subTab === "stats" ? "btn-primary" : "btn-ghost"}"
+              style="height:30px;padding:0 13px;font-size:12px;"
+            >Traffic &amp; Returning</button>
             <button
               type="button"
-              role="tab"
-              aria-selected="${subTab === "profiles" ? "true" : "false"}"
               data-live-subtab="profiles"
-              class="btn btn-sm ${subTab === "profiles" ? "btn-primary" : "btn-ghost"}"
-              style="min-height:32px;padding:0 13px;border-radius:10px;font-size:12px;"
-            >Terakhir Dilihat</button>
+              class="btn btn-sm btn-pill ${subTab === "profiles" ? "btn-primary" : "btn-ghost"}"
+              style="height:30px;padding:0 13px;font-size:12px;"
+            >Last Seen</button>
           </div>
         </div>
 

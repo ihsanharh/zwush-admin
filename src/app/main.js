@@ -56,11 +56,6 @@ const state = {
     visitorProfilesLoading: false,
     visitorProfilesError: null,
 
-    // Navigation & section sub-tabs
-    mobileMenuOpen: false,
-    financeSubTab: "overview",
-    storeSubTab: "catalog",
-
     // Shared operational state
     orders: [],
     ordersLoading: false,
@@ -152,17 +147,14 @@ function resolveRouteFromUrl(rawUrl) {
         const path = u.pathname.replace(/\/+$/, "") || "/";
         const orderId = u.searchParams.get("id");
         let tab = "home";
-        let sub = null;
         if (path.startsWith("/orders")) tab = "orders";
         else if (path.startsWith("/live") || path.startsWith("/visitors")) tab = "live";
         else if (path.startsWith("/finance")) tab = "finance";
-        else if (path.startsWith("/ledger") || path.startsWith("/inventory")) {
-            tab = "finance";
-            sub = "ledger";
-        } else if (path.startsWith("/store") || path.startsWith("/settings")) tab = "store";
-        return { tab, orderId, sub };
+        else if (path.startsWith("/ledger") || path.startsWith("/inventory")) tab = "ledger";
+        else if (path.startsWith("/store") || path.startsWith("/settings")) tab = "store";
+        return { tab, orderId };
     } catch {
-        return { tab: "home", orderId: null, sub: null };
+        return { tab: "home", orderId: null };
     }
 }
 
@@ -199,7 +191,7 @@ async function refreshDashboardData({ quiet = false } = {}) {
             if (state.activeTab === "finance") {
                 tasks.push(loadFinanceTransactions(ctx));
             }
-            if (state.activeTab === "finance" || state.activeTab === "ledger" || state.ledgerEntries.length === 0) {
+            if (state.activeTab === "ledger" || state.ledgerEntries.length === 0) {
                 tasks.push(loadLedgerData(ctx));
             }
             await Promise.allSettled(tasks);
@@ -397,172 +389,19 @@ async function submitPinLogin() {
     }
 }
 
-let lastScrollY = 0;
-let topbarHidden = false;
-let scrollRaf = 0;
-
-function setTopbarHidden(hidden) {
-    topbarHidden = Boolean(hidden);
-    if (typeof document === "undefined") return;
-    const wrap = document.getElementById("vault-topbar-wrap");
-    if (wrap) {
-        wrap.classList.toggle("is-nav-hidden", topbarHidden);
-    }
-}
-
-function bindAutoHideTopbar() {
-    if (typeof window === "undefined") return;
-    lastScrollY = window.scrollY || 0;
-    window.addEventListener(
-        "scroll",
-        () => {
-            if (scrollRaf) return;
-            scrollRaf = window.requestAnimationFrame(() => {
-                scrollRaf = 0;
-                const y = Math.max(0, window.scrollY || 0);
-                const delta = y - lastScrollY;
-                if (y <= 44) {
-                    if (topbarHidden) setTopbarHidden(false);
-                } else if (delta > 8 && y > 64) {
-                    if (!topbarHidden) setTopbarHidden(true);
-                    if (state.mobileMenuOpen) {
-                        state.mobileMenuOpen = false;
-                        const menuEl = document.getElementById("vault-float-menu");
-                        if (menuEl) menuEl.remove();
-                    }
-                } else if (delta < -6) {
-                    if (topbarHidden) setTopbarHidden(false);
-                }
-                lastScrollY = y;
-            });
-        },
-        { passive: true }
-    );
-}
-
-function renderMobileFloatMenuHtml({ liveOnlineBadge, totalTokens, isLight }) {
-    if (!state.mobileMenuOpen) return "";
-    const links = [
-        {
-            go: "live:live",
-            label: "Live Sekarang",
-            meta: `${fmtNum(liveOnlineBadge)} online`,
-            active: state.activeTab === "live" && state.liveSubTab === "live",
-            color: "var(--success)",
-        },
-        {
-            go: "live:stats",
-            label: "Statistik Traffic",
-            meta: "1J – Semua",
-            active: state.activeTab === "live" && state.liveSubTab === "stats",
-            color: "var(--accent-text)",
-        },
-        {
-            go: "live:profiles",
-            label: "Terakhir Dilihat",
-            meta: "Gamertag",
-            active: state.activeTab === "live" && state.liveSubTab === "profiles",
-            color: "var(--warning)",
-        },
-        {
-            go: "finance:ledger",
-            label: "Buku Kas & Stok",
-            meta: "Ledger",
-            active: state.activeTab === "finance" && state.financeSubTab === "ledger",
-            color: "var(--accent-text)",
-        },
-        {
-            go: "store:catalog",
-            label: "Katalog & Akun",
-            meta: `${fmtNum(totalTokens)} tok`,
-            active: state.activeTab === "store" && state.storeSubTab === "catalog",
-            color: "var(--success)",
-        },
-        {
-            go: "store:promos",
-            label: "Tema & Promo",
-            meta: "Banner / Event",
-            active: state.activeTab === "store" && state.storeSubTab === "promos",
-            color: "var(--warning)",
-        },
-        {
-            go: "store:system",
-            label: "Log & Sistem",
-            meta: "Server Live",
-            active: state.activeTab === "store" && state.storeSubTab === "system",
-            color: "var(--text-secondary)",
-        },
-        {
-            go: "finance:calculators",
-            label: "Kalkulator",
-            meta: "Harga / Prive",
-            active: state.activeTab === "finance" && state.financeSubTab === "calculators",
-            color: "var(--warning)",
-        },
-    ];
-
-    return `
-      <div id="vault-float-menu" class="vault-float-menu mobile-only" role="menu" aria-label="Menu Tambahan">
-        <div class="vault-float-menu-grid">
-          ${links
-              .map(
-                  (item) => `
-                    <button
-                      type="button"
-                      data-menu-go="${item.go}"
-                      class="vault-float-menu-item ${item.active ? "is-active" : ""}"
-                    >
-                      <span class="truncate" style="font-size:12px;font-weight:800;color:${item.color};">${esc(item.label)}</span>
-                      <span class="mono" style="font-size:10.5px;color:var(--text-muted);flex-shrink:0;">${esc(item.meta)}</span>
-                    </button>
-                  `
-              )
-              .join("")}
-        </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid var(--border);font-size:11.5px;">
-          <button type="button" id="btn-float-theme-toggle" class="btn btn-sm btn-secondary" style="flex:1;min-height:32px;">
-            ${isLight ? ICONS.moon : ICONS.sun}
-            <span>${isLight ? "Mode Gelap" : "Mode Terang"}</span>
-          </button>
-          <button type="button" id="btn-float-lock-session" class="btn btn-sm btn-danger" style="min-height:32px;">
-            ${ICONS.lock}
-            <span>Kunci</span>
-          </button>
-        </div>
-      </div>
-    `;
-}
-
 function renderShell(root) {
     const actionBadge = countOrdersNeedingAction(state.orders);
     const liveOnlineBadge = state.presence?.totalOnline || 0;
     const totalTokens = state.accountsSummary?.totalTokens ?? 0;
     const isLight = getTheme() === "light";
 
-    const desktopNavItems = [
-        { key: "home", label: "Beranda", icon: ICONS.home },
-        { key: "orders", label: "Pesanan", icon: ICONS.orders, badge: actionBadge, badgeTone: "danger" },
-        { key: "finance", label: "Keuangan", icon: ICONS.finance },
+    const navItems = [
+        { key: "home", label: "Home", icon: ICONS.home },
+        { key: "orders", label: "Orders", icon: ICONS.orders, badge: actionBadge, badgeTone: "danger" },
         { key: "live", label: "Live", icon: ICONS.live, badge: liveOnlineBadge, badgeTone: "success" },
-        { key: "store", label: "Toko", icon: ICONS.store },
-    ];
-
-    const inMoreSection =
-        state.activeTab === "live" ||
-        state.activeTab === "store" ||
-        (state.activeTab === "finance" && state.financeSubTab !== "overview");
-
-    const mobileDockItems = [
-        { key: "home", label: "Beranda", icon: ICONS.home },
-        { key: "orders", label: "Pesanan", icon: ICONS.orders, badge: actionBadge, badgeTone: "danger" },
-        { key: "finance", label: "Keuangan", icon: ICONS.finance },
-        {
-            key: "menu",
-            label: state.mobileMenuOpen ? "Tutup" : "Menu",
-            icon: state.mobileMenuOpen ? ICONS.close : ICONS.menu,
-            badge: state.mobileMenuOpen ? 0 : liveOnlineBadge,
-            badgeTone: "success",
-        },
+        { key: "finance", label: "Finance", icon: ICONS.finance },
+        { key: "ledger", label: "Ledger", icon: ICONS.ledger },
+        { key: "store", label: "Store", icon: ICONS.store },
     ];
 
     const viewHtml =
@@ -572,30 +411,31 @@ function renderShell(root) {
             ? renderOrdersView(ctx)
             : state.activeTab === "live"
             ? renderLiveView(ctx)
-            : state.activeTab === "finance" || state.activeTab === "ledger"
+            : state.activeTab === "finance"
             ? renderFinanceView(ctx)
+            : state.activeTab === "ledger"
+            ? renderLedgerView(ctx)
             : renderStoreView(ctx);
 
     root.innerHTML = `
       <div class="vault-shell-bg">
         ${renderPushBannerHtml()}
-        <div id="vault-topbar-wrap" class="vault-topbar-wrap ${topbarHidden ? "is-nav-hidden" : ""}">
+        <div class="vault-topbar-wrap">
           <header class="vault-topbar">
-            <button type="button" data-nav="home" style="display:flex;align-items:center;gap:10px;min-width:0;text-align:left;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;">
               ${brandMark(32)}
               <div style="min-width:0;">
                 <div style="font-size:13.5px;font-weight:900;line-height:1.1;">Zwush Vault</div>
                 <div class="mono truncate" style="font-size:11.5px;color:var(--accent-text);">
-                  ${fmtNum(totalTokens)} tok &middot; ${state.maintenance?.active ? "MAINTENANCE" : "AKTIF"}
+                  ${fmtNum(totalTokens)} tok &middot; ${state.maintenance?.active ? "MAINTENANCE" : "LIVE"}
                 </div>
               </div>
-            </button>
+            </div>
 
-            <nav class="desktop-only" style="align-items:center;gap:4px;" aria-label="Navigasi desktop">
-              ${desktopNavItems
+            <nav class="desktop-only" style="align-items:center;gap:4px;">
+              ${navItems
                   .map((n) => {
-                      const active =
-                          state.activeTab === n.key || (n.key === "finance" && state.activeTab === "ledger");
+                      const active = state.activeTab === n.key;
                       const badgeCls = n.badgeTone === "success" ? "badge-success" : "badge-danger";
                       return `
                         <button type="button" data-nav="${n.key}" class="btn btn-sm btn-pill ${active ? "btn-primary" : "btn-ghost"}">
@@ -608,14 +448,10 @@ function renderShell(root) {
             </nav>
 
             <div style="display:flex;align-items:center;gap:6px;">
-              <button type="button" data-nav="live" class="mobile-only badge badge-success mono" style="padding:5px 9px;font-size:11px;display:inline-flex;align-items:center;gap:5px;">
-                <span style="width:6px;height:6px;border-radius:99px;background:var(--success);display:inline-block;"></span>
-                <span>${fmtNum(liveOnlineBadge)} live</span>
-              </button>
-              <button type="button" id="btn-theme-toggle" class="btn btn-sm btn-secondary btn-pill" style="width:36px;padding:0;" title="Ganti tema" aria-label="Ganti tema">
+              <button type="button" id="btn-theme-toggle" class="btn btn-sm btn-secondary btn-pill" style="width:36px;padding:0;" title="Toggle theme" aria-label="Toggle theme">
                 ${isLight ? ICONS.moon : ICONS.sun}
               </button>
-              <button type="button" id="btn-lock-session" class="desktop-only btn btn-sm btn-secondary btn-pill" style="width:36px;padding:0;align-items:center;justify-content:center;" title="Kunci Vault" aria-label="Kunci Vault">
+              <button type="button" id="btn-lock-session" class="btn btn-sm btn-secondary btn-pill" style="width:36px;padding:0;" title="Lock Vault" aria-label="Lock Vault">
                 ${ICONS.lock}
               </button>
             </div>
@@ -624,37 +460,28 @@ function renderShell(root) {
 
         <main class="vault-main">${viewHtml}</main>
 
-        <div id="mobile-float-stack" class="mobile-only">
-          ${renderMobileFloatMenuHtml({ liveOnlineBadge, totalTokens, isLight })}
-
-          <nav class="vault-floating-dock mobile-only" aria-label="Navigasi utama">
-            ${mobileDockItems
-                .map((n) => {
-                    const active =
-                        n.key === "menu"
-                            ? state.mobileMenuOpen || inMoreSection
-                            : !state.mobileMenuOpen &&
-                              (state.activeTab === n.key || (n.key === "finance" && state.activeTab === "ledger"));
-                    const badgeBg = n.badgeTone === "success" ? "var(--cta-bg)" : "var(--danger)";
-                    return `
-                      <button
-                        type="button"
-                        ${n.key === "menu" ? 'id="btn-mobile-float-menu"' : `data-nav="${n.key}"`}
-                        style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:7px 2px;border-radius:14px;font-size:11px;font-weight:800;position:relative;${active ? "background:var(--accent-soft);color:var(--accent-text);" : "color:var(--text-muted);"}"
-                        ${n.key === "menu" ? `aria-expanded="${state.mobileMenuOpen ? "true" : "false"}"` : ""}
-                      >
-                        ${n.icon}<span>${n.label}</span>
-                        ${
-                            n.badge
-                                ? `<span class="mono" style="position:absolute;top:2px;right:10px;background:${badgeBg};color:#FFF;border-radius:99px;padding:0 5px;font-size:10px;font-weight:800;">${n.badge}</span>`
-                                : ""
-                        }
-                      </button>
-                    `;
-                })
-                .join("")}
-          </nav>
-        </div>
+        <nav class="vault-floating-dock mobile-only" aria-label="Primary navigation">
+          ${navItems
+              .map((n) => {
+                  const active = state.activeTab === n.key;
+                  const badgeBg = n.badgeTone === "success" ? "var(--success)" : "var(--danger)";
+                  return `
+                    <button
+                      type="button"
+                      data-nav="${n.key}"
+                      style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 2px;border-radius:9999px;font-size:11px;font-weight:700;position:relative;${active ? "background:var(--accent-soft);color:var(--accent-text);" : "color:var(--text-muted);"}"
+                    >
+                      ${n.icon}<span>${n.label}</span>
+                      ${
+                          n.badge
+                              ? `<span style="position:absolute;top:2px;right:6px;background:${badgeBg};color:#FFF;border-radius:99px;padding:0 5px;font-size:10.5px;font-weight:800;">${n.badge}</span>`
+                              : ""
+                      }
+                    </button>
+                  `;
+              })
+              .join("")}
+        </nav>
       </div>
     `;
 
@@ -664,8 +491,10 @@ function renderShell(root) {
         activeViewCleanup = bindOrdersView(root, ctx);
     } else if (state.activeTab === "live") {
         activeViewCleanup = bindLiveView(root, ctx);
-    } else if (state.activeTab === "finance" || state.activeTab === "ledger") {
+    } else if (state.activeTab === "finance") {
         activeViewCleanup = bindFinanceView(root, ctx);
+    } else if (state.activeTab === "ledger") {
+        activeViewCleanup = bindLedgerView(root, ctx);
     } else if (state.activeTab === "store") {
         activeViewCleanup = bindStoreView(root, ctx);
     }
@@ -700,22 +529,12 @@ const ctx = {
     refreshDashboardData,
 };
 
-function navigateTo(tab, orderId = null, subTab = null) {
-    state.mobileMenuOpen = false;
-    if (tab === "ledger") {
-        state.activeTab = "finance";
-        state.financeSubTab = "ledger";
-    } else {
-        state.activeTab = tab;
-        if (tab === "finance" && subTab) state.financeSubTab = subTab;
-        if (tab === "live" && subTab) state.liveSubTab = subTab;
-        if (tab === "store" && subTab) state.storeSubTab = subTab;
-    }
+function navigateTo(tab, orderId = null) {
+    state.activeTab = tab;
     if (orderId) {
         state.selectedOrderId = orderId;
     }
-    setTopbarHidden(false);
-    syncUrlToTab(state.activeTab);
+    syncUrlToTab(tab);
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (state.authenticated) {
@@ -758,8 +577,8 @@ function bindGlobalEvents() {
             const banner = state.pushBanner;
             state.pushBanner = null;
             if (banner?.url) {
-                const { tab, orderId, sub } = resolveRouteFromUrl(banner.url);
-                navigateTo(tab, orderId || banner.orderId || null, sub);
+                const { tab, orderId } = resolveRouteFromUrl(banner.url);
+                navigateTo(tab, orderId || banner.orderId || null);
             } else if (banner?.orderId) {
                 navigateTo("orders", banner.orderId);
             } else {
@@ -768,53 +587,25 @@ function bindGlobalEvents() {
             return;
         }
 
-        if (target.closest("#btn-theme-toggle") || target.closest("#btn-float-theme-toggle")) {
+        if (target.closest("#btn-theme-toggle")) {
             toggleTheme();
             render();
             return;
         }
 
-        if (target.closest("#btn-lock-session") || target.closest("#btn-float-lock-session")) {
-            state.mobileMenuOpen = false;
+        if (target.closest("#btn-lock-session")) {
             void lockVault();
-            return;
-        }
-
-        if (target.closest("#btn-mobile-float-menu") && state.authenticated) {
-            state.mobileMenuOpen = !state.mobileMenuOpen;
-            render();
-            return;
-        }
-
-        const menuGoBtn = target.closest("[data-menu-go]");
-        if (menuGoBtn && state.authenticated) {
-            const raw = menuGoBtn.getAttribute("data-menu-go") || "";
-            const [nextTab, nextSub] = raw.split(":");
-            if (nextTab) navigateTo(nextTab, null, nextSub || null);
             return;
         }
 
         const navBtn = target.closest("[data-nav]");
         if (navBtn && state.authenticated) {
             const nextTab = navBtn.getAttribute("data-nav");
-            const nextSub = navBtn.getAttribute("data-nav-sub") || null;
-            if (nextTab) navigateTo(nextTab, null, nextSub);
-            return;
-        }
-
-        // Click outside the detached floating menu closes it cleanly without blocking page interaction
-        if (state.mobileMenuOpen && !target.closest("#mobile-float-stack")) {
-            state.mobileMenuOpen = false;
-            render();
+            if (nextTab) navigateTo(nextTab);
         }
     });
 
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && state.authenticated && state.mobileMenuOpen) {
-            state.mobileMenuOpen = false;
-            render();
-            return;
-        }
         if (!state.checkingAuth && !state.authenticated) {
             if (e.ctrlKey || e.metaKey || e.altKey || state.pinSubmitting) return;
             if (/^\d$/.test(e.key) && state.pinDigits.length < 8) {
@@ -854,8 +645,8 @@ function registerServiceWorkerAndPushListeners() {
 
         navigator.serviceWorker.addEventListener("message", (event) => {
             if (event.data?.type === "ZWUSH_NAVIGATE" && event.data.url) {
-                const { tab, orderId, sub } = resolveRouteFromUrl(event.data.url);
-                navigateTo(tab, orderId, sub);
+                const { tab, orderId } = resolveRouteFromUrl(event.data.url);
+                navigateTo(tab, orderId);
             }
         });
     }
@@ -866,7 +657,7 @@ function registerServiceWorkerAndPushListeners() {
             channel.addEventListener("message", (event) => {
                 if (event.data?.type === "ZWUSH_PUSH_EVENT") {
                     state.pushBanner = {
-                        title: event.data.title || "Notifikasi Zwush Vault",
+                        title: event.data.title || "Zwush Vault Notification",
                         body: event.data.body || "",
                         url: event.data.url || "/orders",
                         orderId: event.data.orderId || null,
@@ -889,9 +680,6 @@ async function bootstrap() {
 
     const initialRoute = resolveRouteFromUrl(window.location.href);
     state.activeTab = initialRoute.tab;
-    if (initialRoute.sub && initialRoute.tab === "finance") {
-        state.financeSubTab = initialRoute.sub;
-    }
     if (initialRoute.orderId) {
         state.selectedOrderId = initialRoute.orderId;
     }
@@ -900,15 +688,13 @@ async function bootstrap() {
         closeModal();
         if (state.authenticated) {
             state.authenticated = false;
-            state.mobileMenuOpen = false;
             state.pinDigits = "";
-            state.pinError = "Sesi berakhir atau terkunci. Masukkan PIN untuk lanjut.";
+            state.pinError = "Session expired or locked. Enter PIN to continue.";
             render();
         }
     });
 
     bindGlobalEvents();
-    bindAutoHideTopbar();
     registerServiceWorkerAndPushListeners();
     render();
 
