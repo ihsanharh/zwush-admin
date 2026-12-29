@@ -182,12 +182,34 @@ body.modal-locked {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   box-shadow: var(--card-shadow);
+  transition: border-color 180ms ease, transform 180ms var(--ease-spring), box-shadow 180ms ease, background-color 180ms ease;
 }
 
 .recessed {
   background-color: var(--bg-recessed);
   border: 1px solid transparent;
   border-radius: var(--radius-tile);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 130ms var(--ease-spring);
+}
+
+button.recessed:active,
+button.surface:active,
+[data-select-order]:active {
+  transform: scale(0.985);
+}
+
+@media (hover: hover) {
+  button.surface:hover,
+  [data-select-order]:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-1.5px);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+  }
+
+  button.recessed:hover {
+    background-color: var(--bg-elevated);
+    border-color: var(--border);
+  }
 }
 
 .elevated {
@@ -207,12 +229,12 @@ body.modal-locked {
   border-radius: var(--radius-btn);
   font-size: 12.5px;
   font-weight: 700;
-  transition: transform 110ms ease, opacity 140ms ease, border-color 140ms ease, background-color 140ms ease, filter 120ms ease;
+  transition: transform 130ms var(--ease-spring), opacity 140ms ease, border-color 150ms ease, background-color 150ms ease, filter 130ms ease, box-shadow 160ms ease;
   white-space: nowrap;
 }
 
 .btn:not(:disabled):active {
-  transform: scale(0.98);
+  transform: scale(0.96);
 }
 
 .btn-sm {
@@ -283,7 +305,7 @@ body.modal-locked {
   color: var(--text-primary);
   font-size: 13px;
   outline: none;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
 }
 
 .field-input::placeholder {
@@ -322,7 +344,7 @@ textarea.field-input {
   font-size: 12.5px;
   font-weight: 600;
   text-align: left;
-  transition: border-color 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease;
 }
 
 .zw-select-trigger:hover,
@@ -458,6 +480,11 @@ html[data-theme="dark"] .zw-switch[aria-checked="true"] .zw-switch-thumb {
   font-weight: 700;
   letter-spacing: 0.01em;
   white-space: nowrap;
+  transition: transform 130ms var(--ease-spring), opacity 140ms ease;
+}
+
+button.badge:active {
+  transform: scale(0.95);
 }
 
 .badge-success { background: var(--success-soft); color: var(--success); }
@@ -476,6 +503,8 @@ html[data-theme="dark"] .zw-switch[aria-checked="true"] .zw-switch-thumb {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 2px;
+  scroll-behavior: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .subtab-pill {
@@ -484,10 +513,11 @@ html[data-theme="dark"] .zw-switch[aria-checked="true"] .zw-switch-thumb {
   font-size: 12.5px;
   font-weight: 700;
   white-space: nowrap;
+  flex-shrink: 0;
   background-color: var(--bg-surface);
   border: 1px solid var(--border);
   color: var(--text-secondary);
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease, transform 140ms var(--ease-spring), box-shadow 180ms ease;
 }
 
 .subtab-pill:hover {
@@ -495,10 +525,15 @@ html[data-theme="dark"] .zw-switch[aria-checked="true"] .zw-switch-thumb {
   color: var(--text-primary);
 }
 
+.subtab-pill:active {
+  transform: scale(0.95);
+}
+
 .subtab-pill.is-active {
   background-color: var(--accent);
   border-color: var(--accent);
   color: var(--accent-fg);
+  box-shadow: 0 4px 14px var(--accent-soft);
 }
 
 /* Tables */
@@ -580,10 +615,25 @@ tr:last-child td { border-bottom: none; }
   gap: 12px;
 }
 
+@keyframes vaultViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .vault-main {
   max-width: 1200px;
   margin: 0 auto;
   padding: 18px 14px calc(112px + env(safe-area-inset-bottom));
+}
+
+.vault-main.is-entering {
+  animation: vaultViewEnter 220ms var(--ease-spring);
 }
 
 @media (min-width: 900px) {
@@ -613,9 +663,40 @@ tr:last-child td { border-bottom: none; }
   gap: 3px;
 }
 
+@keyframes vaultDockPop {
+  0% { transform: scale(0.92); }
+  60% { transform: scale(1.04); }
+  100% { transform: scale(1); }
+}
+
+.vault-dock-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 7px 2px;
+  border-radius: 16px;
+  font-size: 10.5px;
+  font-weight: 700;
+  position: relative;
+  color: var(--text-muted);
+  transition: background-color 180ms ease, color 180ms ease, transform 140ms var(--ease-spring);
+}
+
+.vault-dock-btn:active {
+  transform: scale(0.92);
+}
+
+.vault-dock-btn.is-active {
+  background-color: var(--accent);
+  color: var(--accent-fg);
+  animation: vaultDockPop 220ms var(--ease-spring);
+}
+
 /* Detached Compact Floating Mobile Menu (Zero Full-Screen Overlay) */
 @keyframes vaultMenuPop {
-  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  from { opacity: 0; transform: translateY(10px) scale(0.95); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -637,7 +718,7 @@ tr:last-child td { border-bottom: none; }
   flex-direction: column;
   gap: 4px;
   transform-origin: bottom right;
-  animation: vaultMenuPop 160ms var(--ease-spring);
+  animation: vaultMenuPop 180ms var(--ease-spring);
 }
 
 .vault-mobile-menu-item {
@@ -652,7 +733,11 @@ tr:last-child td { border-bottom: none; }
   font-weight: 700;
   color: var(--text-primary);
   text-align: left;
-  transition: background-color 120ms ease;
+  transition: background-color 140ms ease, transform 120ms var(--ease-spring);
+}
+
+.vault-mobile-menu-item:active {
+  transform: scale(0.97);
 }
 
 .vault-mobile-menu-item:hover {
@@ -665,15 +750,36 @@ tr:last-child td { border-bottom: none; }
 }
 
 @keyframes vaultLivePulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 rgba(159, 232, 112, 0.45);
+  }
+  50% {
+    opacity: 0.55;
+    box-shadow: 0 0 0 5px rgba(159, 232, 112, 0);
+  }
 }
 
 .live-pulse-dot {
-  animation: vaultLivePulse 1.8s ease-in-out infinite;
+  animation: vaultLivePulse 2s ease-in-out infinite;
 }
 
 /* Modals / Mobile Bottom Sheets */
+@keyframes vaultModalFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes vaultSheetUp {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes vaultDialogIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -688,6 +794,7 @@ tr:last-child td { border-bottom: none; }
 
 .modal-backdrop.is-open {
   display: flex;
+  animation: vaultModalFade 160ms ease;
 }
 
 @media (min-width: 640px) {
@@ -708,16 +815,23 @@ tr:last-child td { border-bottom: none; }
   border-radius: 24px 24px 0 0;
   padding: 20px 18px calc(22px + env(safe-area-inset-bottom));
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  animation: vaultSheetUp 240ms var(--ease-spring);
 }
 
 @media (min-width: 640px) {
   .modal-panel {
     border-radius: var(--radius-card);
     padding: 22px;
+    animation: vaultDialogIn 200ms var(--ease-spring);
   }
 }
 
 /* Toasts */
+@keyframes vaultToastIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .toast-stack {
   position: fixed;
   right: 14px;
@@ -728,6 +842,10 @@ tr:last-child td { border-bottom: none; }
   gap: 8px;
   max-width: 340px;
   pointer-events: none;
+}
+
+.toast-stack > * {
+  animation: vaultToastIn 220ms var(--ease-spring);
 }
 
 @media (min-width: 900px) {
@@ -774,8 +892,17 @@ tr:last-child td { border-bottom: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .vault-topbar-wrap,
+  .vault-main.is-entering,
   .vault-mobile-menu,
+  .vault-dock-btn,
+  .vault-dock-btn.is-active,
   .live-pulse-dot,
+  .modal-backdrop,
+  .modal-panel,
+  .toast-stack > *,
+  .surface,
+  .recessed,
+  .subtab-pill,
   .zw-popover,
   .zwush-popover,
   .zw-switch-thumb,

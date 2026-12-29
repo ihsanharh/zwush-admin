@@ -871,10 +871,10 @@ function renderLastSeenPanel(state) {
         <input
           type="search"
           id="last-seen-search"
-          class="input"
+          class="field-input"
           value="${esc(search)}"
           placeholder="Search gamertag or guest ID..."
-          style="max-width:240px;height:34px;font-size:12.5px;"
+          style="flex:1;min-width:210px;max-width:340px;"
         />
       </div>
 
@@ -917,66 +917,67 @@ export function renderLiveView(ctx) {
             : `Real-time 60s heartbeats + instant action updates from zwush.store (auto-expires after ${p.ttlSeconds}s)`;
 
     return `
-      <div style="display:flex;flex-direction:column;gap:14px;">
-        <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-            <div style="min-width:0;">
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span style="width:9px;height:9px;border-radius:999px;background:${p.totalOnline > 0 ? "var(--success)" : "var(--text-muted)"};display:inline-block;flex-shrink:0;"></span>
-                <h1 style="margin:0;font-size:17px;font-weight:900;letter-spacing:-0.01em;">Live Storefront &amp; Traffic</h1>
-              </div>
-              <div style="font-size:12px;color:var(--text-secondary);margin-top:3px;">
-                ${esc(subtitle)}
-              </div>
+      <div style="display:flex;flex-direction:column;gap:16px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div style="min-width:0;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="${p.totalOnline > 0 ? "live-pulse-dot" : ""}" style="width:9px;height:9px;border-radius:999px;background:${p.totalOnline > 0 ? "var(--success)" : "var(--text-muted)"};display:inline-block;flex-shrink:0;"></span>
+              <h1 style="margin:0;font-size:22px;font-weight:900;letter-spacing:-0.02em;">Live Storefront &amp; Traffic</h1>
             </div>
-
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              ${
-                  subTab === "live"
-                      ? `
-                        <div style="display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
-                          ${refreshPills
-                              .map(
-                                  (rp) => `
-                                    <button
-                                      type="button"
-                                      data-live-refresh="${rp.ms}"
-                                      class="btn btn-sm btn-pill ${refreshMs === rp.ms ? "btn-primary" : "btn-ghost"}"
-                                      style="height:28px;padding:0 10px;font-size:11.5px;"
-                                    >${rp.label}</button>
-                                  `
-                              )
-                              .join("")}
-                        </div>
-                      `
-                      : ""
-              }
-              <button type="button" id="btn-live-refresh-now" class="btn btn-sm btn-secondary" ${busy ? "disabled" : ""}>
-                ${ICONS.refresh}<span>${busy ? "Syncing..." : "Refresh"}</span>
-              </button>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">
+              ${esc(subtitle)}
             </div>
           </div>
 
-          <div style="display:inline-flex;align-items:center;gap:4px;padding:4px;border-radius:999px;background:var(--bg-elevated);border:1px solid var(--border-subtle);align-self:flex-start;flex-wrap:wrap;">
-            <button
-              type="button"
-              data-live-subtab="live"
-              class="btn btn-sm btn-pill ${subTab === "live" ? "btn-primary" : "btn-ghost"}"
-              style="height:30px;padding:0 13px;font-size:12px;"
-            >Live Now (${fmtNum(p.totalOnline)})</button>
-            <button
-              type="button"
-              data-live-subtab="stats"
-              class="btn btn-sm btn-pill ${subTab === "stats" ? "btn-primary" : "btn-ghost"}"
-              style="height:30px;padding:0 13px;font-size:12px;"
-            >Traffic &amp; Returning</button>
-            <button
-              type="button"
-              data-live-subtab="profiles"
-              class="btn btn-sm btn-pill ${subTab === "profiles" ? "btn-primary" : "btn-ghost"}"
-              style="height:30px;padding:0 13px;font-size:12px;"
-            >Last Seen</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${
+                subTab === "live"
+                    ? `
+                      <div class="surface" style="display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:999px;">
+                        ${refreshPills
+                            .map(
+                                (rp) => `
+                                  <button
+                                    type="button"
+                                    data-live-refresh="${rp.ms}"
+                                    class="btn btn-sm btn-pill ${refreshMs === rp.ms ? "btn-primary" : "btn-ghost"}"
+                                    style="min-height:28px;padding:3px 10px;font-size:11.5px;"
+                                  >${rp.label}</button>
+                                `
+                            )
+                            .join("")}
+                      </div>
+                    `
+                    : ""
+            }
+            <button type="button" id="btn-live-refresh-now" class="btn btn-sm btn-secondary btn-pill" ${busy ? "disabled" : ""}>
+              ${ICONS.refresh}<span>${busy ? "Syncing..." : "Refresh"}</span>
+            </button>
           </div>
+        </div>
+
+        <div class="subtab-strip no-scrollbar" data-scroll-preserve="live-subtabs" role="tablist" aria-label="Live traffic sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${subTab === "live" ? "true" : "false"}"
+            data-live-subtab="live"
+            class="subtab-pill ${subTab === "live" ? "is-active" : ""}"
+          >Live Now (${fmtNum(p.totalOnline)})</button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${subTab === "stats" ? "true" : "false"}"
+            data-live-subtab="stats"
+            class="subtab-pill ${subTab === "stats" ? "is-active" : ""}"
+          >Traffic &amp; Returning</button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected="${subTab === "profiles" ? "true" : "false"}"
+            data-live-subtab="profiles"
+            class="subtab-pill ${subTab === "profiles" ? "is-active" : ""}"
+          >Last Seen</button>
         </div>
 
         ${

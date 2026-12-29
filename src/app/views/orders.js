@@ -708,7 +708,7 @@ export function renderOrdersView(ctx) {
           </div>
         </div>
 
-        <div style="overflow-x:auto;" class="no-scrollbar">
+        <div style="overflow-x:auto;" class="no-scrollbar" data-scroll-preserve="orders-filter">
           ${renderPillGroup({
               options: filterOpts,
               value: state.orderFilter || "ALL",

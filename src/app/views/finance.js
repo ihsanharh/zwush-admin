@@ -322,7 +322,7 @@ export function renderSalesPerformanceCard(ctx) {
             </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${esc(perf.label)} &middot; Grouped comparison</div>
           </div>
-          <div class="recessed no-scrollbar" style="display:inline-flex;align-items:center;gap:3px;padding:4px;border-radius:9999px;overflow-x:auto;max-width:100%;">
+          <div class="recessed no-scrollbar" data-scroll-preserve="sales-perf-range" style="display:inline-flex;align-items:center;gap:3px;padding:4px;border-radius:9999px;overflow-x:auto;max-width:100%;">
             ${RANGE_OPTIONS.map((opt) => {
                 const active = range === opt.key;
                 return `<button type="button" data-set-range="${opt.key}" aria-pressed="${active ? "true" : "false"}" class="btn btn-sm btn-pill ${active ? "btn-primary" : "btn-ghost"}" style="min-height:28px;padding:3px 11px;">${opt.label}</button>`;
@@ -1113,7 +1113,7 @@ export function renderFinanceView(ctx) {
         ${renderTreasuryCards(state, summary)}
 
         <!-- Finance Sub-Tabs -->
-        <div class="subtab-strip no-scrollbar" role="tablist" aria-label="Finance sections">
+        <div class="subtab-strip no-scrollbar" data-scroll-preserve="finance-subtabs" role="tablist" aria-label="Finance sections">
           ${FINANCE_SUBTABS.map((t) => {
               const active = subTab === t.key;
               return `<button type="button" role="tab" aria-selected="${active ? "true" : "false"}" data-finance-subtab="${t.key}" class="subtab-pill ${active ? "is-active" : ""}">${esc(t.label)}</button>`;
@@ -1127,7 +1127,7 @@ export function renderFinanceView(ctx) {
                     <div style="font-size:12.5px;color:var(--text-muted);">
                       Accounting range: <strong style="color:var(--text-primary);">${esc(summary?.performance?.label || range)}</strong>
                     </div>
-                    <div class="surface no-scrollbar" style="display:inline-flex;align-items:center;gap:3px;padding:4px;border-radius:9999px;overflow-x:auto;max-width:100%;">
+                    <div class="surface no-scrollbar" data-scroll-preserve="finance-range" style="display:inline-flex;align-items:center;gap:3px;padding:4px;border-radius:9999px;overflow-x:auto;max-width:100%;">
                       ${RANGE_OPTIONS.map((opt) => {
                           const active = range === opt.key;
                           return `<button type="button" data-set-range="${opt.key}" aria-pressed="${active ? "true" : "false"}" class="btn btn-sm btn-pill ${active ? "btn-primary" : "btn-ghost"}" style="min-height:28px;padding:3px 11px;">${opt.label}</button>`;

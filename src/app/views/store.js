@@ -743,7 +743,7 @@ function renderLinkGeneratorCard(state) {
           <button type="button" id="btn-lg-reset" class="btn btn-sm btn-ghost">Reset</button>
         </div>
 
-        <div style="overflow-x:auto;" class="no-scrollbar">
+        <div style="overflow-x:auto;" class="no-scrollbar" data-scroll-preserve="store-linkgen-mode">
           ${renderPillGroup({
               options: LINK_GEN_MODES,
               value: mode,
@@ -1122,7 +1122,7 @@ function renderHiveCatalogArchiveCard(state) {
           />
         </div>
 
-        <div style="overflow-x:auto;" class="no-scrollbar">
+        <div style="overflow-x:auto;" class="no-scrollbar" data-scroll-preserve="store-archive-status">
           ${renderPillGroup({
               options: filterOpts,
               value: filter,
@@ -1284,7 +1284,7 @@ function renderServerLogsCard(state) {
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;">
-          <div style="overflow-x:auto;" class="no-scrollbar">
+          <div style="overflow-x:auto;" class="no-scrollbar" data-scroll-preserve="store-logs-level">
             ${renderPillGroup({
                 options: levelOptions,
                 value: level,
@@ -1580,7 +1580,7 @@ export function renderStoreView(ctx) {
           </button>
         </div>
 
-        <div class="subtab-strip no-scrollbar" role="tablist" aria-label="Store sections">
+        <div class="subtab-strip no-scrollbar" data-scroll-preserve="store-subtabs" role="tablist" aria-label="Store sections">
           ${STORE_SUBTABS.map((t) => {
               const active = subTab === t.key;
               return `<button type="button" role="tab" aria-selected="${active ? "true" : "false"}" data-store-subtab="${t.key}" class="subtab-pill ${active ? "is-active" : ""}">${esc(t.label)}</button>`;

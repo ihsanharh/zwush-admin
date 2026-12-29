@@ -253,7 +253,7 @@ export function renderHomeView(ctx) {
         </div>
 
         <!-- Operational Alerts Strip -->
-        <div class="no-scrollbar" style="display:flex;align-items:center;gap:8px;overflow-x:auto;padding-bottom:2px;">
+        <div class="no-scrollbar" data-scroll-preserve="home-alerts" style="display:flex;align-items:center;gap:8px;overflow-x:auto;padding-bottom:2px;">
           ${
               actionCount > 0
                   ? `<button type="button" data-nav="orders" data-nav-order-filter="NEEDS_ACTION" class="badge badge-warning" style="padding:7px 13px;font-size:12px;">

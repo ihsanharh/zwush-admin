@@ -1734,7 +1734,7 @@ export function renderLedgerView(ctx) {
         }
 
         <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
-          <div style="overflow-x:auto;" class="no-scrollbar">
+          <div style="overflow-x:auto;" class="no-scrollbar" data-scroll-preserve="ledger-method">
             ${renderPillGroup({
                 options: methodOptions,
                 value: methodTab,
@@ -1772,7 +1772,7 @@ export function renderLedgerView(ctx) {
           }
 
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
-            <div style="overflow-x:auto;" class="no-scrollbar">
+            <div style="overflow-x:auto;" class="no-scrollbar" data-scroll-preserve="ledger-type">
               ${renderPillGroup({
                   options: LEDGER_TYPE_FILTERS,
                   value: state.ledgerTypeFilter || "ALL",

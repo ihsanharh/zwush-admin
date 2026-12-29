@@ -408,6 +408,46 @@ function formatCompactCash(amount) {
     return fmtRp(val);
 }
 
+const horizontalScrollCache = new Map();
+let lastRenderedRouteKey = "";
+
+function captureHorizontalScrolls(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-scroll-preserve]").forEach((el) => {
+        const key = el.getAttribute("data-scroll-preserve");
+        if (key) {
+            horizontalScrollCache.set(key, el.scrollLeft || 0);
+        }
+    });
+}
+
+function restoreHorizontalScrolls(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-scroll-preserve]").forEach((el) => {
+        const key = el.getAttribute("data-scroll-preserve");
+        if (!key) return;
+        const saved = horizontalScrollCache.get(key);
+        if (typeof saved === "number" && saved > 0) {
+            el.scrollLeft = saved;
+        }
+        const activeBtn = el.querySelector('.is-active, [aria-selected="true"], [aria-pressed="true"]');
+        if (activeBtn && typeof el.getBoundingClientRect === "function" && typeof activeBtn.getBoundingClientRect === "function") {
+            const boxRect = el.getBoundingClientRect();
+            const btnRect = activeBtn.getBoundingClientRect();
+            if (boxRect.width > 0 && btnRect.width > 0) {
+                const clippedLeft = btnRect.left < boxRect.left + 8;
+                const clippedRight = btnRect.right > boxRect.right - 8;
+                if (clippedLeft || clippedRight) {
+                    const targetLeft =
+                        el.scrollLeft + (btnRect.left - boxRect.left) - (boxRect.width - btnRect.width) / 2;
+                    el.scrollLeft = Math.max(0, targetLeft);
+                    horizontalScrollCache.set(key, el.scrollLeft);
+                }
+            }
+        }
+    });
+}
+
 function renderShell(root) {
     const actionBadge = countOrdersNeedingAction(state.orders);
     const liveOnlineBadge = state.presence?.totalOnline || 0;
@@ -415,6 +455,10 @@ function renderShell(root) {
     const isLight = getTheme() === "light";
     const summary = getEffectiveFinanceSummary(state);
     const liquidCash = summary?.bankBalance || 0;
+
+    const currentRouteKey = `${state.activeTab}:${state.financeSubTab}:${state.storeSubTab}:${state.liveSubTab}`;
+    const shouldAnimateView = Boolean(lastRenderedRouteKey && lastRenderedRouteKey !== currentRouteKey);
+    lastRenderedRouteKey = currentRouteKey;
 
     const desktopNavItems = [
         { key: "home", label: "Home", icon: ICONS.home },
@@ -506,7 +550,7 @@ function renderShell(root) {
           </header>
         </div>
 
-        <main class="vault-main">${viewHtml}</main>
+        <main class="vault-main${shouldAnimateView ? " is-entering" : ""}">${viewHtml}</main>
 
         <div id="mobile-nav-root" class="mobile-only">
           ${
@@ -539,12 +583,10 @@ function renderShell(root) {
                     return `
                       <button
                         type="button"
+                        class="vault-dock-btn${active ? " is-active" : ""}"
                         ${isMenu ? `data-dock-menu="1" aria-expanded="${state.mobileMenuOpen ? "true" : "false"}"` : `data-nav="${n.key}"`}
-                        style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:7px 2px;border-radius:16px;font-size:10.5px;font-weight:700;position:relative;${
-                            active ? "background:var(--accent);color:var(--accent-fg);" : "color:var(--text-muted);"
-                        }"
                       >
-                        <span style="position:relative;display:inline-flex;line-height:1;">
+                        <span class="vault-dock-icon" style="position:relative;display:inline-flex;line-height:1;">
                           ${n.icon}
                           ${
                               n.badge
@@ -567,6 +609,8 @@ function renderShell(root) {
       </div>
     `;
 
+    restoreHorizontalScrolls(root);
+
     if (state.activeTab === "home") {
         activeViewCleanup = bindHomeView(root, ctx);
     } else if (state.activeTab === "orders") {
@@ -584,6 +628,8 @@ function render() {
     const root = document.getElementById("app-root");
     if (!root) return;
 
+    captureHorizontalScrolls(root);
+
     if (activeViewCleanup) {
         activeViewCleanup();
         activeViewCleanup = null;
@@ -595,6 +641,7 @@ function render() {
     }
 
     if (!state.authenticated) {
+        lastRenderedRouteKey = "";
         root.innerHTML = renderPinLockView();
         return;
     }
