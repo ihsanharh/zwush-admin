@@ -815,12 +815,13 @@ export function renderHomeView(ctx) {
         orderStats.avgDailyTokens > 0 && globalInv.totalTokens > 0
             ? Math.round(globalInv.totalTokens / orderStats.avgDailyTokens)
             : null;
+    const costumeSuffix = globalInv.totalCostumeTokens > 0 ? ` + ${fmtNum(globalInv.totalCostumeTokens)} cos` : "";
     const runwayText =
-        globalInv.totalTokens <= 0
+        globalInv.totalAllTokens <= 0
             ? "0 tok"
             : runwayDays !== null
-            ? `~${runwayDays}d runway (${fmtNum(globalInv.totalTokens)} tok)`
-            : `${fmtNum(globalInv.totalTokens)} tok ready`;
+            ? `~${runwayDays}d runway (${fmtNum(globalInv.totalTokens)} tok${costumeSuffix})`
+            : `${fmtNum(globalInv.totalTokens)} tok${costumeSuffix} ready`;
 
     const recentOrders = [...(state.orders || [])]
         .sort((a, b) => (new Date(b.createdAt || 0).getTime() || 0) - (new Date(a.createdAt || 0).getTime() || 0))

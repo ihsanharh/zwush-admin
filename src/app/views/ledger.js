@@ -51,6 +51,7 @@ export const MINECOIN_PRESETS = [
 
 export const TOKEN_PRESETS = [
     { id: "tok_1", label: "1 tok / 160 MC", tokens: 1, minecoinsOut: 160, description: "1 gift token" },
+    { id: "tok_costume_1", label: "1 costume tok / 310 MC", tokens: 1, minecoinsOut: 310, description: "1 costume gift token (310 MC)" },
     { id: "tok_5", label: "5 tok / 745 MC", tokens: 5, minecoinsOut: 745, description: "5 gift tokens" },
     { id: "tok_10", label: "10 tok / 1,340 MC", tokens: 10, minecoinsOut: 1340, description: "10 gift tokens" },
     { id: "tok_20", label: "20 tok / 2,635 MC", tokens: 20, minecoinsOut: 2635, description: "20 gift tokens" },
@@ -1709,27 +1710,31 @@ export function renderLedgerView(ctx) {
               <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.tokensIdr)}</div>
             </div>
             <div class="recessed" style="padding:9px 12px;">
-              <div style="font-size:11.5px;color:var(--text-muted);">Costume Tokens</div>
-              <strong class="mono" style="font-size:14.5px;">${fmtNum(globalInv.totalCostumeTokens)} costume</strong>
-              <div class="mono" style="font-size:11px;color:var(--text-muted);">All accounts</div>
+              <div style="font-size:11.5px;color:var(--text-muted);">Costume Gift Tokens</div>
+              <strong class="mono" style="font-size:14.5px;color:var(--accent-text);">${fmtNum(globalInv.totalCostumeTokens)} tok</strong>
+              <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.costumeTokensIdr)} &middot; 310 MC/tok</div>
             </div>
           </div>
         </div>
 
         ${
             rates
-                ? `<div class="grid-3">
-                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
-                       <span style="font-size:12px;color:var(--text-muted);">Latest BRL Rate</span>
-                       <strong class="mono" style="color:var(--success);">${fmtRp(rates.brlRateIdr)} / R$</strong>
+                ? `<div class="grid-4">
+                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                       <span style="font-size:12px;color:var(--text-muted);">Latest BRL</span>
+                       <strong class="mono" style="color:var(--success);">${fmtRp(rates.brlRateIdr)}</strong>
                      </div>
-                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
-                       <span style="font-size:12px;color:var(--text-muted);">Latest Minecoin Rate</span>
-                       <strong class="mono">Rp ${esc(Number(rates.minecoinRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))} / MC</strong>
+                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                       <span style="font-size:12px;color:var(--text-muted);">Latest MC</span>
+                       <strong class="mono">Rp ${esc(Number(rates.minecoinRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))}</strong>
                      </div>
-                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;">
-                       <span style="font-size:12px;color:var(--text-muted);">Latest Token Rate</span>
-                       <strong class="mono" style="color:var(--accent-text);">Rp ${esc(Number(rates.tokenRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))} / tok</strong>
+                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                       <span style="font-size:12px;color:var(--text-muted);">Gift Token</span>
+                       <strong class="mono" style="color:var(--accent-text);">Rp ${esc(Number(rates.tokenRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))}</strong>
+                     </div>
+                     <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                       <span style="font-size:12px;color:var(--text-muted);">Costume (310 MC)</span>
+                       <strong class="mono" style="color:var(--accent-text);">Rp ${esc(Number(rates.costumeTokenRateIdr || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 }))}</strong>
                      </div>
                    </div>`
                 : ""

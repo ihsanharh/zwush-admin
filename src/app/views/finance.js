@@ -434,9 +434,9 @@ function renderTreasuryCards(state, summary) {
             <span style="font-size:12.5px;font-weight:700;color:var(--text-muted);">Inventory Valuation</span>
             <span class="badge badge-muted mono">STOCK</span>
           </div>
-          <div class="mono" style="font-size:24px;font-weight:900;letter-spacing:-0.02em;color:var(--warning);">${fmtRp(avTotal)}</div>
+          <div class="mono" style="font-size:24px;font-weight:900;letter-spacing:-0.02em;color:var(--warning);">${fmtRp(avTotal || globalInv.totalValueIdr)}</div>
           <div class="mono truncate" style="font-size:12px;color:var(--text-muted);">
-            ${fmtNum(globalInv.totalTokens)} tok &middot; ${fmtNum(globalInv.totalMinecoins)} MC &middot; R$ ${esc(fmtRate(globalInv.totalBrl))}
+            ${fmtNum(globalInv.totalTokens)} tok${globalInv.totalCostumeTokens > 0 ? ` + ${fmtNum(globalInv.totalCostumeTokens)} cos` : ""} &middot; ${fmtNum(globalInv.totalMinecoins)} MC &middot; R$ ${esc(fmtRate(globalInv.totalBrl))}
           </div>
         </div>
       </div>
@@ -899,16 +899,33 @@ function renderWalletsSubTab(state, summary) {
             }));
 
     const wr = summary?.weightedRates || DEFAULT_RATE_FALLBACK;
-    const av = summary?.assetValuation || {
-        minecoinsCount: 0,
-        minecoinsIdr: 0,
-        tokensCount: wallets.reduce((s, w) => s + (Number(w.tokens) || 0), 0),
-        tokensIdr: 0,
-        brlCount: 0,
-        brlIdr: 0,
-        totalIdr: 0,
-    };
     const globalInv = computeGlobalInventory(summary, state.accounts, state.ledgerEntries);
+    const costumeRateIdr =
+        Number(wr.costumeTokenRateIdr) ||
+        Number(globalInv.rates?.costumeTokenRateIdr) ||
+        Math.round(310 * (Number(wr.minecoinRateIdr) || DEFAULT_RATE_FALLBACK.minecoinRateIdr) * 100) / 100;
+    const av = summary?.assetValuation || {
+        minecoinsCount: globalInv.totalMinecoins,
+        minecoinsIdr: globalInv.minecoinsIdr,
+        tokensCount: globalInv.totalTokens,
+        tokensIdr: globalInv.tokensIdr,
+        costumeTokensCount: globalInv.totalCostumeTokens,
+        costumeTokensIdr: globalInv.costumeTokensIdr,
+        brlCount: globalInv.totalBrl,
+        brlIdr: globalInv.brlIdr,
+        totalIdr: globalInv.totalValueIdr,
+    };
+    const avCostumeCount = Number.isFinite(Number(av.costumeTokensCount))
+        ? Number(av.costumeTokensCount)
+        : globalInv.totalCostumeTokens;
+    const avCostumeIdr = Number.isFinite(Number(av.costumeTokensIdr))
+        ? Number(av.costumeTokensIdr)
+        : Math.round(avCostumeCount * costumeRateIdr);
+    const avTotalIdr =
+        Number(av.minecoinsIdr || 0) +
+        Number(av.tokensIdr || 0) +
+        avCostumeIdr +
+        Number(av.brlIdr || 0);
 
     return `
       <div style="display:flex;flex-direction:column;gap:16px;">
@@ -932,14 +949,14 @@ function renderWalletsSubTab(state, summary) {
               <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${fmtRp(globalInv.minecoinsIdr)}</div>
             </div>
             <div class="recessed" style="padding:12px 14px;">
-              <div style="font-size:11.5px;color:var(--text-muted);">Total Gift Tokens</div>
+              <div style="font-size:11.5px;color:var(--text-muted);">Gift Tokens</div>
               <div class="mono" style="font-size:17px;font-weight:900;color:var(--accent-text);margin-top:2px;">${fmtNum(globalInv.totalTokens)} tok</div>
               <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${fmtRp(globalInv.tokensIdr)}</div>
             </div>
             <div class="recessed" style="padding:12px 14px;">
-              <div style="font-size:11.5px;color:var(--text-muted);">Costume Tokens &amp; Accounts</div>
-              <div class="mono" style="font-size:17px;font-weight:900;margin-top:2px;">${fmtNum(globalInv.totalCostumeTokens)} costume</div>
-              <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${fmtNum(globalInv.activeAccountsCount)} active accounts</div>
+              <div style="font-size:11.5px;color:var(--text-muted);">Costume Gift Tokens</div>
+              <div class="mono" style="font-size:17px;font-weight:900;color:var(--accent-text);margin-top:2px;">${fmtNum(globalInv.totalCostumeTokens)} tok</div>
+              <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${fmtRp(globalInv.costumeTokensIdr)} &middot; 310 MC/tok</div>
             </div>
           </div>
         </div>
@@ -967,10 +984,10 @@ function renderWalletsSubTab(state, summary) {
                                       ${statusBadge(w.status)}
                                     </div>
                                     <span class="mono" style="font-size:12px;color:var(--text-muted);">
-                                      ${w.costumeTokens > 0 ? `${fmtNum(w.costumeTokens)} costume &middot; ` : ""}TRY Hist: ${fmtNum(w.tryHist)}
+                                      TRY Hist: ${fmtNum(w.tryHist)}
                                     </span>
                                   </div>
-                                  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
+                                  <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
                                     <div class="recessed" style="padding:10px 12px;">
                                       <div style="font-size:11.5px;color:var(--text-muted);">BRL Active</div>
                                       <div class="mono" style="font-size:15px;font-weight:800;color:var(--success);margin-top:2px;">R$ ${esc(fmtRate(w.brl))}</div>
@@ -982,6 +999,10 @@ function renderWalletsSubTab(state, summary) {
                                     <div class="recessed" style="padding:10px 12px;">
                                       <div style="font-size:11.5px;color:var(--text-muted);">Gift Tokens</div>
                                       <div class="mono" style="font-size:15px;font-weight:800;color:var(--accent-text);margin-top:2px;">${fmtNum(w.tokens)}</div>
+                                    </div>
+                                    <div class="recessed" style="padding:10px 12px;">
+                                      <div style="font-size:11.5px;color:var(--text-muted);">Costume Tokens</div>
+                                      <div class="mono" style="font-size:15px;font-weight:800;color:var(--accent-text);margin-top:2px;">${fmtNum(w.costumeTokens)}</div>
                                     </div>
                                   </div>
                                 </div>
@@ -1006,6 +1027,10 @@ function renderWalletsSubTab(state, summary) {
                 <strong class="mono" style="color:var(--accent-text);">${fmtRp(av.tokensIdr)}</strong>
               </div>
               <div class="recessed" style="padding:11px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span>Costume Gift Tokens <span class="mono" style="color:var(--text-muted);">(${fmtNum(avCostumeCount)} &times; Rp ${esc(fmtRate(costumeRateIdr))} &middot; 310 MC)</span></span>
+                <strong class="mono" style="color:var(--accent-text);">${fmtRp(avCostumeIdr)}</strong>
+              </div>
+              <div class="recessed" style="padding:11px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
                 <span>BRL Active <span class="mono" style="color:var(--text-muted);">(R$ ${esc(fmtRate(av.brlCount))} &times; Rp ${esc(fmtRate(wr.brlRateIdr))})</span></span>
                 <strong class="mono" style="color:var(--success);">${fmtRp(av.brlIdr)}</strong>
               </div>
@@ -1016,7 +1041,7 @@ function renderWalletsSubTab(state, summary) {
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;padding-top:12px;border-top:1px solid var(--border);">
               <span style="font-weight:700;">Total Live Asset Value</span>
-              <strong class="mono" style="font-size:17px;color:var(--warning);">${fmtRp(av.totalIdr)}</strong>
+              <strong class="mono" style="font-size:17px;color:var(--warning);">${fmtRp(avTotalIdr)}</strong>
             </div>
           </div>
         </div>

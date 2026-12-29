@@ -209,7 +209,9 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
         expect(inv.totalMinecoins).toBe(1330);
         expect(inv.totalTokens).toBe(35);
         expect(inv.totalCostumeTokens).toBe(1);
-        expect(inv.totalValueIdr).toBe(inv.brlIdr + inv.minecoinsIdr + inv.tokensIdr);
+        expect(inv.costumeTokensIdr).toBe(Math.round(1 * CURRENT_BRAZIL_RATES.costumeTokenRateIdr));
+        expect(inv.totalAllTokens).toBe(36);
+        expect(inv.totalValueIdr).toBe(inv.brlIdr + inv.minecoinsIdr + inv.tokensIdr + inv.costumeTokensIdr);
 
         const winRows = buildWindowsBundleLedgerRows([
             { id: "ORD-W1", status: "SUCCESS", tokenCost: 11, totalNominal: 110000, itemName: "Hive+ Rank", gamertag: "Steve", createdAt: "2026-11-20T10:00:00+07:00" },
@@ -244,12 +246,15 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
             { occurredAt: "2026-12-20T03:00:00.000Z", type: "FX_DEPOSIT", fxCurrency: "BRL", fxIn: 100, cashOut: 300000 },
             { occurredAt: "2026-12-20T03:05:00.000Z", type: "MINECOIN_BUY", fxCurrency: "BRL", fxOut: 50, minecoinsIn: 3500 },
             { occurredAt: "2026-12-20T03:10:00.000Z", type: "TOKEN_CONVERT", tokensIn: 50, minecoinsOut: 5990 },
+            // Costume token convert (1 costume tok = 310 MC) should NOT skew regular tokenRateIdr
+            { occurredAt: "2026-12-20T03:15:00.000Z", type: "TOKEN_CONVERT", description: "1 costume gift token (310 MC)", tokensIn: 1, minecoinsOut: 310 },
         ];
         const latest = computeLatestRestockRates(entries);
         expect(latest.basis).toBe("latest_restock");
         expect(latest.brlRateIdr).toBe(3000);
         expect(latest.minecoinRateIdr).toBe(42.86);
         expect(latest.tokenRateIdr).toBe(Math.round(((5990 * 42.86) / 50) * 100) / 100);
+        expect(latest.costumeTokenRateIdr).toBe(Math.round(310 * 42.86 * 100) / 100);
     });
 
     it("computes dynamic Hive token pricing (Rp 20.000 base - 35% discount = Rp 13.000/tok)", () => {

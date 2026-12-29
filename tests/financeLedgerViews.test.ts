@@ -476,6 +476,7 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
 
         expect(TOKEN_PRESETS.map((p: any) => p.label)).toEqual([
             "1 tok / 160 MC",
+            "1 costume tok / 310 MC",
             "5 tok / 745 MC",
             "10 tok / 1,340 MC",
             "20 tok / 2,635 MC",

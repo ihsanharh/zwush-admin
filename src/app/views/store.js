@@ -361,6 +361,11 @@ function renderAccountsCard(state) {
     const accPaged = paginateItems(visibleAccounts, state.accountsPage || 1, 10);
     state.accountsPage = accPaged.page;
     const totalTokens = state.accountsSummary?.totalTokens ?? 0;
+    const totalCostumeTokens =
+        state.accountsSummary?.totalCostumeTokens ??
+        (state.accounts || [])
+            .filter((a) => a.status !== "RETIRED" && a.status !== "BANNED")
+            .reduce((s, a) => s + (Number(a.costumeTokens) || 0), 0);
     const archivedCount = state.accountsSummary?.archivedCount ?? 0;
 
     return `
@@ -370,6 +375,7 @@ function renderAccountsCard(state) {
             <h3 style="margin:0;font-size:15px;font-weight:800;">Minecraft Gift Accounts</h3>
             <div style="font-size:12px;color:var(--text-muted);">
               Active pool: <strong class="mono" style="color:var(--accent-text);">${fmtNum(totalTokens)} tok</strong>
+              ${totalCostumeTokens > 0 ? `&middot; <strong class="mono" style="color:var(--accent-text);">${fmtNum(totalCostumeTokens)} costume tok</strong>` : ""}
               &middot; ${archivedCount} archived
             </div>
           </div>
@@ -405,7 +411,6 @@ function renderAccountsCard(state) {
                                     </div>
                                     <div style="font-size:12px;color:var(--text-muted);margin-top:3px;">
                                       Synced ${esc(fmtRelativeTime(a.lastSyncedAt))}
-                                      ${a.costumeTokens > 0 ? ` &middot; ${fmtNum(a.costumeTokens)} costume tok` : ""}
                                     </div>
                                     ${
                                         a.statusNote
@@ -413,7 +418,14 @@ function renderAccountsCard(state) {
                                             : ""
                                     }
                                   </div>
-                                  <strong class="mono" style="font-size:16px;color:var(--accent-text);flex-shrink:0;">${fmtNum(a.tokenBalance)} tok</strong>
+                                  <div style="text-align:right;flex-shrink:0;">
+                                    <strong class="mono" style="font-size:16px;color:var(--accent-text);">${fmtNum(a.tokenBalance)} tok</strong>
+                                    ${
+                                        a.costumeTokens > 0
+                                            ? `<div class="mono" style="font-size:12px;font-weight:700;color:var(--accent-text);margin-top:2px;">+${fmtNum(a.costumeTokens)} costume tok</div>`
+                                            : ""
+                                    }
+                                  </div>
                                 </div>
                                 ${
                                     !isArchived

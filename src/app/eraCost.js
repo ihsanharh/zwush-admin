@@ -114,12 +114,14 @@ export const EXCEL_HIVE_COSTS = Object.freeze({
 export const ERA1_TURKEY_TOKEN_RATE_IDR = 1773.05;
 export const ERA2_BUNDLE_TOKEN_RATE_IDR = 5950;
 export const ERA3_BRAZIL_TOKEN_RATE_IDR = 4410.67;
+export const COSTUME_TOKEN_MINECOINS = 310;
 
 export const CURRENT_BRAZIL_RATES = Object.freeze({
     brlRateIdr: 2545.33,
     tryRateIdr: 407.82,
     minecoinRateIdr: 36.82,
     tokenRateIdr: ERA3_BRAZIL_TOKEN_RATE_IDR,
+    costumeTokenRateIdr: Math.round(COSTUME_TOKEN_MINECOINS * 36.82 * 100) / 100,
 });
 
 export const ERA2_START_MS = Date.parse("2026-11-13T00:00:00+07:00");
@@ -293,6 +295,14 @@ export function isStaleTurkeyFallbackRate(rates) {
     return looksStaleTurkey && looksStaleBrl;
 }
 
+function isCostumeTokenConvertRow(entry) {
+    if (!entry) return false;
+    if (String(entry.description || "").toLowerCase().includes("costume")) return true;
+    const tokIn = Number(entry.tokensIn) || 0;
+    const mcOut = Number(entry.minecoinsOut) || 0;
+    return tokIn > 0 && mcOut / tokIn >= 250;
+}
+
 /**
  * Resolves live Brazil/current weighted rates, falling back to verified Dec 12 Brazil rates when unseeded.
  */
@@ -306,19 +316,23 @@ export function resolveEffectiveRates(weightedRates) {
                     : CURRENT_BRAZIL_RATES.tryRateIdr,
         };
     }
+    const minecoinRateIdr = Number(weightedRates.minecoinRateIdr) || CURRENT_BRAZIL_RATES.minecoinRateIdr;
     return {
         brlRateIdr: Number(weightedRates.brlRateIdr) || CURRENT_BRAZIL_RATES.brlRateIdr,
         tryRateIdr:
             weightedRates.tryRateIdr !== undefined && weightedRates.tryRateIdr !== null
                 ? Number(weightedRates.tryRateIdr)
                 : CURRENT_BRAZIL_RATES.tryRateIdr,
-        minecoinRateIdr: Number(weightedRates.minecoinRateIdr) || CURRENT_BRAZIL_RATES.minecoinRateIdr,
+        minecoinRateIdr,
         tokenRateIdr: Number(weightedRates.tokenRateIdr) || CURRENT_BRAZIL_RATES.tokenRateIdr,
+        costumeTokenRateIdr:
+            Number(weightedRates.costumeTokenRateIdr) ||
+            Math.round(COSTUME_TOKEN_MINECOINS * minecoinRateIdr * 100) / 100,
     };
 }
 
 /**
- * Computes BRL, Minecoin, and Gift Token IDR rates strictly from the LATEST restock batch in ledgerEntries
+ * Computes BRL, Minecoin, regular Gift Token, and Costume Gift Token (310 MC) IDR rates strictly from the LATEST restock batch in ledgerEntries
  * (instead of diluting current cost with older restocks). Falls back to server rates or Dec 12 Brazil rates.
  */
 export function computeLatestRestockRates(ledgerEntries = [], fallbackRates = null) {
@@ -377,20 +391,37 @@ export function computeLatestRestockRates(ledgerEntries = [], fallbackRates = nu
         }
     }
 
-    // 3. Latest TOKEN_CONVERT entry using latest minecoinRateIdr
+    // 3. Latest regular TOKEN_CONVERT entry using latest minecoinRateIdr (exclude 310-MC costume conversions)
     const latestTokConvert = withTs.find(
-        (e) => e.type === "TOKEN_CONVERT" && Number(e.tokensIn) > 0 && Number(e.minecoinsOut) > 0
+        (e) =>
+            e.type === "TOKEN_CONVERT" &&
+            Number(e.tokensIn) > 0 &&
+            Number(e.minecoinsOut) > 0 &&
+            !isCostumeTokenConvertRow(e)
     );
     const tokenRateIdr = latestTokConvert
         ? Math.round(((Number(latestTokConvert.minecoinsOut) * minecoinRateIdr) / Number(latestTokConvert.tokensIn)) * 100) / 100
-        : Math.round((5990 * minecoinRateIdr) / 50 * 100) / 100;
+        : Math.round(((5990 * minecoinRateIdr) / 50) * 100) / 100;
+
+    // 4. Costume Gift Token rate (310 MC per token, or latest costume TOKEN_CONVERT)
+    const latestCostumeConvert = withTs.find(
+        (e) =>
+            e.type === "TOKEN_CONVERT" &&
+            Number(e.tokensIn) > 0 &&
+            Number(e.minecoinsOut) > 0 &&
+            isCostumeTokenConvertRow(e)
+    );
+    const costumeTokenRateIdr = latestCostumeConvert
+        ? Math.round(((Number(latestCostumeConvert.minecoinsOut) * minecoinRateIdr) / Number(latestCostumeConvert.tokensIn)) * 100) / 100
+        : Math.round(COSTUME_TOKEN_MINECOINS * minecoinRateIdr * 100) / 100;
 
     return {
         brlRateIdr,
         tryRateIdr: base.tryRateIdr,
         minecoinRateIdr,
         tokenRateIdr,
-        basis: latestBrlDeposit || latestMcBuy || latestTokConvert ? "latest_restock" : "latest_default",
+        costumeTokenRateIdr,
+        basis: latestBrlDeposit || latestMcBuy || latestTokConvert || latestCostumeConvert ? "latest_restock" : "latest_default",
     };
 }
 
@@ -585,13 +616,17 @@ export function computeGlobalInventory(summary, accounts = [], ledgerEntries = [
         av && Number.isFinite(Number(av.tokensCount))
             ? Math.round(Number(av.tokensCount))
             : Math.round(activeAccounts.reduce((s, w) => s + (Number(w.tokens ?? w.tokenBalance) || 0), 0));
-    const totalCostumeTokens = Math.round(
-        activeAccounts.reduce((s, w) => s + (Number(w.costumeTokens) || 0), 0)
-    );
+    const totalCostumeTokens =
+        av && Number.isFinite(Number(av.costumeTokensCount))
+            ? Math.round(Number(av.costumeTokensCount))
+            : Math.round(activeAccounts.reduce((s, w) => s + (Number(w.costumeTokens) || 0), 0));
 
     const brlIdr = Math.round(totalBrl * rates.brlRateIdr);
     const minecoinsIdr = Math.round(totalMinecoins * rates.minecoinRateIdr);
     const tokensIdr = Math.round(totalTokens * rates.tokenRateIdr);
+    const costumeTokensIdr = Math.round(totalCostumeTokens * rates.costumeTokenRateIdr);
+    const totalAllTokens = totalTokens + totalCostumeTokens;
+    const totalAllTokensIdr = tokensIdr + costumeTokensIdr;
 
     return {
         activeAccountsCount: activeAccounts.length,
@@ -602,7 +637,10 @@ export function computeGlobalInventory(summary, accounts = [], ledgerEntries = [
         totalTokens,
         tokensIdr,
         totalCostumeTokens,
-        totalValueIdr: brlIdr + minecoinsIdr + tokensIdr,
+        costumeTokensIdr,
+        totalAllTokens,
+        totalAllTokensIdr,
+        totalValueIdr: brlIdr + minecoinsIdr + tokensIdr + costumeTokensIdr,
         rates,
     };
 }
@@ -848,20 +886,32 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
         },
     ];
 
-    // Recompute token asset valuation if server had 0 valuation while holding active tokens
+    // Recompute token & costume token asset valuation if server had 0 valuation while holding active tokens
     const baseAv = base.assetValuation || {
         minecoinsCount: 0,
         minecoinsIdr: 0,
         tokensCount: 0,
         tokensIdr: 0,
+        costumeTokensCount: 0,
+        costumeTokensIdr: 0,
         brlCount: 0,
         brlIdr: 0,
         totalIdr: 0,
     };
+    const walletCostumeSum = (Array.isArray(base.accountWallets) ? base.accountWallets : [])
+        .filter((w) => w.status !== "RETIRED" && w.status !== "BANNED")
+        .reduce((s, w) => s + (Number(w.costumeTokens) || 0), 0);
+    const costumeTokensCount = Number.isFinite(Number(baseAv.costumeTokensCount))
+        ? Math.max(0, Math.round(Number(baseAv.costumeTokensCount)))
+        : Math.max(0, Math.round(walletCostumeSum));
     const tokensIdr =
         baseAv.tokensIdr > 0 && !isStaleTurkeyFallbackRate(base.weightedRates)
             ? baseAv.tokensIdr
             : Math.round((Number(baseAv.tokensCount) || 0) * liveRates.tokenRateIdr);
+    const costumeTokensIdr =
+        baseAv.costumeTokensIdr > 0 && !isStaleTurkeyFallbackRate(base.weightedRates)
+            ? baseAv.costumeTokensIdr
+            : Math.round(costumeTokensCount * liveRates.costumeTokenRateIdr);
     const minecoinsIdr =
         baseAv.minecoinsIdr > 0 && !isStaleTurkeyFallbackRate(base.weightedRates)
             ? baseAv.minecoinsIdr
@@ -873,9 +923,11 @@ export function reconcileFinanceSummaryWithOrders(summary, orders = [], range = 
     const assetValuation = {
         ...baseAv,
         tokensIdr,
+        costumeTokensCount,
+        costumeTokensIdr,
         minecoinsIdr,
         brlIdr,
-        totalIdr: tokensIdr + minecoinsIdr + brlIdr,
+        totalIdr: tokensIdr + costumeTokensIdr + minecoinsIdr + brlIdr,
     };
 
     const bankBalance = Number(base.bankBalance) || 0;
