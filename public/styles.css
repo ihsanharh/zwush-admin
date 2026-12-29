@@ -670,7 +670,18 @@ tr:last-child td { border-bottom: none; }
 @keyframes vaultViewEnter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vaultPanelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
   }
   to {
     opacity: 1;
@@ -685,7 +696,18 @@ tr:last-child td { border-bottom: none; }
 }
 
 .vault-main.is-entering {
-  animation: vaultViewEnter 220ms var(--ease-spring);
+  animation: vaultViewEnter 200ms var(--ease-out);
+}
+
+.zw-subtab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.zw-panel-enter {
+  animation: vaultPanelEnter 180ms var(--ease-out);
 }
 
 @media (min-width: 900px) {
@@ -715,10 +737,9 @@ tr:last-child td { border-bottom: none; }
   gap: 3px;
 }
 
-@keyframes vaultDockPop {
-  0% { transform: scale(0.92); }
-  60% { transform: scale(1.04); }
-  100% { transform: scale(1); }
+@keyframes vaultDockSettle {
+  from { transform: scale(0.95); }
+  to { transform: scale(1); }
 }
 
 .vault-dock-btn {
@@ -733,22 +754,25 @@ tr:last-child td { border-bottom: none; }
   font-weight: 700;
   position: relative;
   color: var(--text-muted);
-  transition: background-color 180ms ease, color 180ms ease, transform 140ms var(--ease-spring);
+  transition: background-color 160ms ease, color 160ms ease, transform 120ms var(--ease-out);
 }
 
 .vault-dock-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.94);
 }
 
 .vault-dock-btn.is-active {
   background-color: var(--accent);
   color: var(--accent-fg);
-  animation: vaultDockPop 220ms var(--ease-spring);
+}
+
+.vault-dock-btn.is-active.is-popping {
+  animation: vaultDockSettle 160ms var(--ease-out);
 }
 
 /* Detached Compact Floating Mobile Menu (Zero Full-Screen Overlay) */
 @keyframes vaultMenuPop {
-  from { opacity: 0; transform: translateY(10px) scale(0.95); }
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -770,7 +794,10 @@ tr:last-child td { border-bottom: none; }
   flex-direction: column;
   gap: 4px;
   transform-origin: bottom right;
-  animation: vaultMenuPop 180ms var(--ease-spring);
+}
+
+.vault-mobile-menu.is-opening {
+  animation: vaultMenuPop 170ms var(--ease-out);
 }
 
 .vault-mobile-menu-item {
@@ -945,9 +972,12 @@ tr:last-child td { border-bottom: none; }
 @media (prefers-reduced-motion: reduce) {
   .vault-topbar-wrap,
   .vault-main.is-entering,
+  .zw-panel-enter,
   .vault-mobile-menu,
+  .vault-mobile-menu.is-opening,
   .vault-dock-btn,
   .vault-dock-btn.is-active,
+  .vault-dock-btn.is-active.is-popping,
   .live-pulse-dot,
   .modal-backdrop,
   .modal-panel,
@@ -955,6 +985,7 @@ tr:last-child td { border-bottom: none; }
   .surface,
   .recessed,
   .subtab-pill,
+  .zw-page-btn,
   .zw-popover,
   .zwush-popover,
   .zw-switch-thumb,

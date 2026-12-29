@@ -1796,6 +1796,7 @@ export function renderLedgerView(ctx) {
             />
           </div>
 
+          <div data-anim-panel="ledger-list">
           <div class="table-wrap">
             <table>
               <thead>
@@ -1825,6 +1826,7 @@ export function renderLedgerView(ctx) {
               prevId: "btn-ledger-prev",
               nextId: "btn-ledger-next",
           })}
+          </div>
         </div>
       </div>
     `;
@@ -1869,6 +1871,7 @@ export function bindLedgerView(rootEl, ctx) {
         if (action === "set-ledger-account") {
             ctx.state.ledgerAccountFilter = val;
             ctx.state.ledgerPage = 1;
+            ctx.markPanelChange?.("ledger-list");
             void reloadLedger();
         }
     });
@@ -1909,18 +1912,21 @@ export function bindLedgerView(rootEl, ctx) {
     viewRoot.querySelector("#switch-try-history")?.addEventListener("click", () => {
         ctx.state.ledgerShowTryHistory = !ctx.state.ledgerShowTryHistory;
         ctx.state.ledgerPage = 1;
+        ctx.markPanelChange?.("ledger-list");
         void reloadLedger();
     });
 
     wirePillGroup(viewRoot, "ledger-method-tab", (val) => {
         ctx.state.ledgerMethodTab = val || "BRAZIL";
         ctx.state.ledgerPage = 1;
+        ctx.markPanelChange?.("ledger-list");
         ctx.render();
     });
 
     wirePillGroup(viewRoot, "ledger-type", (val) => {
         ctx.state.ledgerTypeFilter = val;
         ctx.state.ledgerPage = 1;
+        ctx.markPanelChange?.("ledger-list");
         if ((ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL") {
             void reloadLedger();
         } else {
@@ -1952,6 +1958,7 @@ export function bindLedgerView(rootEl, ctx) {
     wirePagination(viewRoot, "ledger-page", (nextPage) => {
         if (nextPage === (ctx.state.ledgerPage || 1)) return;
         ctx.state.ledgerPage = nextPage;
+        ctx.markPanelChange?.("ledger-list");
         if ((ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL") {
             void reloadLedger();
         } else {

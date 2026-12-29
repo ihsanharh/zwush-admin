@@ -738,7 +738,7 @@ export function renderOrdersView(ctx) {
           </div>
         </div>
 
-        <div id="orders-results">
+        <div id="orders-results" data-anim-panel="orders-list">
           ${renderOrdersSplitContent(state)}
         </div>
       </div>
@@ -1045,9 +1045,13 @@ export function bindOrdersView(rootEl, ctx) {
     if (!viewRoot) return () => {};
 
     const resultsEl = viewRoot.querySelector("#orders-results");
-    const refreshResultsOnly = () => {
-        if (resultsEl) {
-            resultsEl.innerHTML = renderOrdersSplitContent(ctx.state);
+    const refreshResultsOnly = ({ animate = false } = {}) => {
+        if (!resultsEl) return;
+        resultsEl.innerHTML = renderOrdersSplitContent(ctx.state);
+        if (animate) {
+            resultsEl.classList.remove("zw-panel-enter");
+            void resultsEl.offsetWidth;
+            resultsEl.classList.add("zw-panel-enter");
         }
     };
 
@@ -1055,7 +1059,7 @@ export function bindOrdersView(rootEl, ctx) {
         if (action === "set-order-sort") {
             ctx.state.orderSort = val;
             ctx.state.orderPage = 1;
-            refreshResultsOnly();
+            refreshResultsOnly({ animate: true });
         }
     });
 
@@ -1078,6 +1082,7 @@ export function bindOrdersView(rootEl, ctx) {
         btn.addEventListener("click", () => {
             ctx.state.orderFilter = btn.getAttribute("data-pill-val");
             ctx.state.orderPage = 1;
+            ctx.markPanelChange?.("orders-list");
             ctx.render();
         });
     });
@@ -1095,7 +1100,7 @@ export function bindOrdersView(rootEl, ctx) {
             const nextPage = Math.max(1, Number(pageBtn.getAttribute("data-page")) || 1);
             if (nextPage !== (ctx.state.orderPage || 1)) {
                 ctx.state.orderPage = nextPage;
-                refreshResultsOnly();
+                refreshResultsOnly({ animate: true });
                 resultsEl?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
             }
             return;

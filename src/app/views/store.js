@@ -397,7 +397,8 @@ function renderAccountsCard(state) {
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
                      No gift accounts match this filter. Click <strong>+ Add MS Account</strong> to link one via Microsoft Device Code.
                    </div>`
-                : `<div style="display:flex;flex-direction:column;gap:8px;">
+                : `<div data-anim-panel="accounts-list" style="display:flex;flex-direction:column;gap:10px;">
+                     <div style="display:flex;flex-direction:column;gap:8px;">
                     ${accPaged.items
                         .map((a) => {
                             const isArchived = a.status === "RETIRED" || a.status === "BANNED";
@@ -441,16 +442,17 @@ function renderAccountsCard(state) {
                             `;
                         })
                         .join("")}
-                   </div>
-                   ${renderPaginationBar({
-                       page: accPaged.page,
-                       totalPages: accPaged.totalPages,
-                       total: accPaged.total,
-                       pageSize: 10,
-                       action: "accounts-page",
-                       label: "accounts",
-                       hideIfSingle: true,
-                   })}`
+                     </div>
+                     ${renderPaginationBar({
+                         page: accPaged.page,
+                         totalPages: accPaged.totalPages,
+                         total: accPaged.total,
+                         pageSize: 10,
+                         action: "accounts-page",
+                         label: "accounts",
+                         hideIfSingle: true,
+                     })}
+                   </div>`
         }
       </div>
     `;
@@ -533,7 +535,8 @@ function renderVouchersCard(state) {
         ${
             vPaged.total === 0
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">No vouchers created yet.</div>`
-                : `<div style="display:flex;flex-direction:column;gap:8px;">
+                : `<div data-anim-panel="vouchers-list" style="display:flex;flex-direction:column;gap:10px;">
+                     <div style="display:flex;flex-direction:column;gap:8px;">
                     ${vPaged.items
                         .map((v) => {
                             const valLabel =
@@ -569,16 +572,17 @@ function renderVouchersCard(state) {
                             `;
                         })
                         .join("")}
-                   </div>
-                   ${renderPaginationBar({
-                       page: vPaged.page,
-                       totalPages: vPaged.totalPages,
-                       total: vPaged.total,
-                       pageSize: 10,
-                       action: "vouchers-page",
-                       label: "vouchers",
-                       hideIfSingle: true,
-                   })}`
+                     </div>
+                     ${renderPaginationBar({
+                         page: vPaged.page,
+                         totalPages: vPaged.totalPages,
+                         total: vPaged.total,
+                         pageSize: 10,
+                         action: "vouchers-page",
+                         label: "vouchers",
+                         hideIfSingle: true,
+                     })}
+                   </div>`
         }
       </div>
     `;
@@ -1175,10 +1179,11 @@ function renderHiveCatalogArchiveCard(state) {
                      ${esc(state.adminHiveError)} — pastikan container <span class="mono">zwush-core</span> di VPS sudah ter-update.
                    </div>`
                 : visible.length === 0
-                ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
+                ? `<div data-anim-panel="hive-archive-list" class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
                      No Hive items match this filter.
                    </div>`
-                : `<div style="display:flex;flex-direction:column;gap:8px;">
+                : `<div data-anim-panel="hive-archive-list" style="display:flex;flex-direction:column;gap:10px;">
+                     <div style="display:flex;flex-direction:column;gap:8px;">
                     ${visible
                         .map((item) => {
                             const hasOverride = Boolean(item.hasCustomImage || item.customName || item.customCategory || item.customNote);
@@ -1220,16 +1225,17 @@ function renderHiveCatalogArchiveCard(state) {
                             `;
                         })
                         .join("")}
-                   </div>
-                   ${renderPaginationBar({
-                       page: paged.page,
-                       totalPages: paged.totalPages,
-                       total: paged.total,
-                       pageSize: 10,
-                       action: "hive-cat-page",
-                       label: "items",
-                       hideIfSingle: true,
-                   })}`
+                     </div>
+                     ${renderPaginationBar({
+                         page: paged.page,
+                         totalPages: paged.totalPages,
+                         total: paged.total,
+                         pageSize: 10,
+                         action: "hive-cat-page",
+                         label: "items",
+                         hideIfSingle: true,
+                     })}
+                   </div>`
         }
       </div>
     `;
@@ -1627,7 +1633,9 @@ export function renderStoreView(ctx) {
           }).join("")}
         </div>
 
-        ${sectionHtml}
+        <div class="zw-subtab-panel" data-anim-panel="subtab">
+          ${sectionHtml}
+        </div>
       </div>
     `;
 }
@@ -2670,6 +2678,7 @@ export function bindStoreView(rootEl, ctx) {
     wirePillGroup(viewRoot, "hive-cat-filter", (val) => {
         ctx.state.hiveCatalogFilter = val || "ALL";
         ctx.state.hiveCatalogPage = 1;
+        ctx.markPanelChange?.("hive-archive-list");
         ctx.render();
     });
 
@@ -2690,16 +2699,19 @@ export function bindStoreView(rootEl, ctx) {
 
     wirePagination(viewRoot, "hive-cat-page", (nextPage) => {
         ctx.state.hiveCatalogPage = nextPage;
+        ctx.markPanelChange?.("hive-archive-list");
         ctx.render();
     });
 
     wirePagination(viewRoot, "vouchers-page", (nextPage) => {
         ctx.state.vouchersPage = nextPage;
+        ctx.markPanelChange?.("vouchers-list");
         ctx.render();
     });
 
     wirePagination(viewRoot, "accounts-page", (nextPage) => {
         ctx.state.accountsPage = nextPage;
+        ctx.markPanelChange?.("accounts-list");
         ctx.render();
     });
 

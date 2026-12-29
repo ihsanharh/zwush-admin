@@ -406,7 +406,7 @@ function renderLiveNowPanel(state, p) {
               </div>
             `
             : `
-              <div style="display:grid;gap:10px;">
+              <div data-anim-panel="live-now-list" style="display:grid;gap:10px;">
                 ${nowPaged.items
                     .map((v) => {
                         const info = describeVisitorActivity(v);
@@ -592,7 +592,7 @@ function renderTrafficStatsPanel(state) {
               </div>
             `
             : `
-              <div style="display:grid;gap:8px;">
+              <div data-anim-panel="live-freq-list" style="display:grid;gap:8px;">
                 ${freqPaged.items
                     .map((v) => {
                         const shortVid = String(v.visitorId || "").slice(-6).toUpperCase();
@@ -684,6 +684,7 @@ function renderTrafficStatsPanel(state) {
         }).join("")}
       </div>
 
+      <div data-anim-panel="live-stats-body" style="display:flex;flex-direction:column;gap:14px;">
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;">
         <div class="surface" style="padding:14px;">
           <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">UNIQUE (${esc(rangeMeta.label)})</div>
@@ -751,6 +752,7 @@ function renderTrafficStatsPanel(state) {
         </div>
         ${frequentHtml}
       </div>
+      </div>
     `;
 }
 
@@ -781,7 +783,7 @@ function renderLastSeenPanel(state) {
     const listHtml =
         profPaged.total === 0
             ? `
-              <div class="surface" style="padding:32px 20px;text-align:center;">
+              <div data-anim-panel="live-profiles-list" class="surface" style="padding:32px 20px;text-align:center;">
                 <div style="font-size:14px;font-weight:800;margin-bottom:6px;">No visitor profiles found</div>
                 <div style="font-size:12.5px;color:var(--text-secondary);max-width:440px;margin:0 auto;line-height:1.5;">
                   Players who save their Gamertag are kept permanently with full Self vs Gifted-to-Others order history. Web guests without a Gamertag are kept for 24 hours.
@@ -789,7 +791,7 @@ function renderLastSeenPanel(state) {
               </div>
             `
             : `
-              <div style="display:grid;gap:10px;">
+              <div data-anim-panel="live-profiles-list" style="display:grid;gap:10px;">
                 ${profPaged.items
                     .map((prof) => {
                         const shortId = String(prof.visitorIds?.[0] || prof.profileKey || "").slice(-6).toUpperCase();
@@ -1018,6 +1020,7 @@ export function renderLiveView(ctx) {
           >Last Seen</button>
         </div>
 
+        <div class="zw-subtab-panel" data-anim-panel="subtab">
         ${
             subTab === "stats"
                 ? renderTrafficStatsPanel(state)
@@ -1025,6 +1028,7 @@ export function renderLiveView(ctx) {
                 ? renderLastSeenPanel(state)
                 : renderLiveNowPanel(state, p)
         }
+        </div>
       </div>
     `;
 }
@@ -1040,16 +1044,19 @@ export function bindLiveView(root, ctx) {
             const nextPage = Math.max(1, Number(pageBtn.getAttribute("data-page")) || 1);
             if (act === "live-now-page") {
                 state.liveNowPage = nextPage;
+                ctx.markPanelChange?.("live-now-list");
                 render();
                 return;
             }
             if (act === "live-frequent-page") {
                 state.liveFrequentPage = nextPage;
+                ctx.markPanelChange?.("live-freq-list");
                 render();
                 return;
             }
             if (act === "live-profiles-page") {
                 state.visitorProfilePage = nextPage;
+                ctx.markPanelChange?.("live-profiles-list");
                 render();
                 return;
             }
@@ -1090,7 +1097,10 @@ export function bindLiveView(root, ctx) {
                 state.liveFrequentPage = 1;
                 render();
                 await loadVisitorStats(ctx, nextRange);
-                if (state.authenticated && state.activeTab === "live") render();
+                if (state.authenticated && state.activeTab === "live") {
+                    ctx.markPanelChange?.("live-stats-body");
+                    render();
+                }
             }
             return;
         }
@@ -1103,7 +1113,10 @@ export function bindLiveView(root, ctx) {
                 state.visitorProfilePage = 1;
                 render();
                 await loadVisitorProfiles(ctx);
-                if (state.authenticated && state.activeTab === "live") render();
+                if (state.authenticated && state.activeTab === "live") {
+                    ctx.markPanelChange?.("live-profiles-list");
+                    render();
+                }
             }
             return;
         }
@@ -1112,6 +1125,7 @@ export function bindLiveView(root, ctx) {
         if (filterBtn) {
             state.liveFilter = filterBtn.getAttribute("data-live-filter") || "ALL";
             state.liveNowPage = 1;
+            ctx.markPanelChange?.("live-now-list");
             render();
             return;
         }

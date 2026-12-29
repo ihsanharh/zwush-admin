@@ -724,7 +724,8 @@ function renderExpensesSection(state, summary) {
         ${
             opPaged.total === 0
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">No OP costs or giveaway burns recorded in this range.</div>`
-                : `<div style="display:flex;flex-direction:column;gap:6px;">
+                : `<div data-anim-panel="op-exp-list" style="display:flex;flex-direction:column;gap:10px;">
+                     <div style="display:flex;flex-direction:column;gap:6px;">
                     ${opPaged.items
                         .map(
                             (e) => `
@@ -748,16 +749,17 @@ function renderExpensesSection(state, summary) {
                             `
                         )
                         .join("")}
-                   </div>
-                   ${renderPaginationBar({
-                       page: opPaged.page,
-                       totalPages: opPaged.totalPages,
-                       total: opPaged.total,
-                       pageSize: 10,
-                       action: "op-exp-page",
-                       label: "expenses",
-                       hideIfSingle: true,
-                   })}`
+                     </div>
+                     ${renderPaginationBar({
+                         page: opPaged.page,
+                         totalPages: opPaged.totalPages,
+                         total: opPaged.total,
+                         pageSize: 10,
+                         action: "op-exp-page",
+                         label: "expenses",
+                         hideIfSingle: true,
+                     })}
+                   </div>`
         }
       </div>
     `;
@@ -800,6 +802,7 @@ function renderTransactionsTable(state, summary) {
           style="max-width:380px;"
         />
 
+        <div data-anim-panel="tx-list" style="display:flex;flex-direction:column;gap:12px;">
         <div class="table-wrap">
           <table>
             <thead>
@@ -878,6 +881,7 @@ function renderTransactionsTable(state, summary) {
             prevId: "btn-tx-prev",
             nextId: "btn-tx-next",
         })}
+        </div>
       </div>
     `;
 }
@@ -1160,6 +1164,7 @@ export function renderFinanceView(ctx) {
           }).join("")}
         </div>
 
+        <div class="zw-subtab-panel" data-anim-panel="subtab">
         ${
             subTab === "pnl"
                 ? `
@@ -1187,6 +1192,7 @@ export function renderFinanceView(ctx) {
                 ? renderLedgerView(ctx)
                 : renderCalculatorsSubTab(state, summary)
         }
+        </div>
       </div>
     `;
 }
@@ -1251,6 +1257,7 @@ export function bindFinanceView(rootEl, ctx) {
         if (action === "set-tx-method") {
             ctx.state.txMethodFilter = val;
             ctx.state.txPage = 1;
+            ctx.markPanelChange?.("tx-list");
             void reloadTx();
         } else if (action === "set-prive-month") {
             ctx.state.priveMonth = val;
@@ -1265,6 +1272,7 @@ export function bindFinanceView(rootEl, ctx) {
     wirePillGroup(viewRoot, "tx-category", (val) => {
         ctx.state.txCategoryFilter = val;
         ctx.state.txPage = 1;
+        ctx.markPanelChange?.("tx-list");
         void reloadTx();
     });
 
@@ -1305,12 +1313,14 @@ export function bindFinanceView(rootEl, ctx) {
     wirePagination(viewRoot, "tx-page", (nextPage) => {
         if (nextPage === (ctx.state.txPage || 1)) return;
         ctx.state.txPage = nextPage;
+        ctx.markPanelChange?.("tx-list");
         void reloadTx();
     });
 
     wirePagination(viewRoot, "op-exp-page", (nextPage) => {
         if (nextPage === (ctx.state.opExpPage || 1)) return;
         ctx.state.opExpPage = nextPage;
+        ctx.markPanelChange?.("op-exp-list");
         ctx.render();
     });
 

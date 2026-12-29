@@ -505,7 +505,11 @@ function formatCompactCash(amount) {
 }
 
 const horizontalScrollCache = new Map();
-let lastRenderedRouteKey = "";
+let lastRenderedMainTab = "";
+let lastRenderedSubTabKey = "";
+let lastActiveDockKey = "";
+let lastMobileMenuOpen = false;
+let pendingAnimPanel = null;
 
 function captureHorizontalScrolls(root) {
     if (!root) return;
@@ -552,9 +556,20 @@ function renderShell(root) {
     const summary = getEffectiveFinanceSummary(state);
     const liquidCash = summary?.bankBalance || 0;
 
-    const currentRouteKey = `${state.activeTab}:${state.financeSubTab}:${state.storeSubTab}:${state.liveSubTab}`;
-    const shouldAnimateView = Boolean(lastRenderedRouteKey && lastRenderedRouteKey !== currentRouteKey);
-    lastRenderedRouteKey = currentRouteKey;
+    const currentMainTab = state.activeTab;
+    const currentSubTabKey = `${state.activeTab}:${state.financeSubTab}:${state.storeSubTab}:${state.liveSubTab}`;
+    const inStore = state.activeTab === "store";
+    const activeDockKey = state.mobileMenuOpen || inStore ? "menu" : state.activeTab;
+
+    const didMainTabChange = Boolean(lastRenderedMainTab && lastRenderedMainTab !== currentMainTab);
+    const didSubTabChange = Boolean(!didMainTabChange && lastRenderedSubTabKey && lastRenderedSubTabKey !== currentSubTabKey);
+    const didDockChange = Boolean(lastActiveDockKey && lastActiveDockKey !== activeDockKey);
+    const didMenuJustOpen = Boolean(!lastMobileMenuOpen && state.mobileMenuOpen);
+
+    lastRenderedMainTab = currentMainTab;
+    lastRenderedSubTabKey = currentSubTabKey;
+    lastActiveDockKey = activeDockKey;
+    lastMobileMenuOpen = Boolean(state.mobileMenuOpen);
 
     const desktopNavItems = [
         { key: "home", label: "Home", icon: ICONS.home },
@@ -582,8 +597,6 @@ function renderShell(root) {
             : state.activeTab === "finance"
             ? renderFinanceView(ctx)
             : renderStoreView(ctx);
-
-    const inStore = state.activeTab === "store";
 
     root.innerHTML = `
       <div class="vault-shell-bg">
@@ -646,12 +659,12 @@ function renderShell(root) {
           </header>
         </div>
 
-        <main class="vault-main${shouldAnimateView ? " is-entering" : ""}">${viewHtml}</main>
+        <main class="vault-main${didMainTabChange ? " is-entering" : ""}">${viewHtml}</main>
 
         <div id="mobile-nav-root" class="mobile-only">
           ${
               state.mobileMenuOpen
-                  ? `<div class="vault-mobile-menu" role="menu" aria-label="More options">
+                  ? `<div class="vault-mobile-menu${didMenuJustOpen ? " is-opening" : ""}" role="menu" aria-label="More options">
                        <button type="button" data-nav="store" class="vault-mobile-menu-item ${inStore ? "is-active" : ""}" role="menuitem">
                          <span style="display:flex;align-items:center;gap:9px;">${ICONS.store}<span>Store &amp; Settings</span></span>
                          <span class="mono" style="font-size:11px;color:var(--text-muted);">${fmtNum(totalTokens)} tok</span>
@@ -676,10 +689,11 @@ function renderShell(root) {
                 .map((n) => {
                     const isMenu = n.key === "menu";
                     const active = isMenu ? state.mobileMenuOpen || inStore : !state.mobileMenuOpen && state.activeTab === n.key;
+                    const popCls = active && didDockChange ? " is-popping" : "";
                     return `
                       <button
                         type="button"
-                        class="vault-dock-btn${active ? " is-active" : ""}"
+                        class="vault-dock-btn${active ? " is-active" : ""}${popCls}"
                         ${isMenu ? `data-dock-menu="1" aria-expanded="${state.mobileMenuOpen ? "true" : "false"}"` : `data-nav="${n.key}"`}
                       >
                         <span class="vault-dock-icon" style="position:relative;display:inline-flex;line-height:1;">
@@ -706,6 +720,15 @@ function renderShell(root) {
     `;
 
     restoreHorizontalScrolls(root);
+
+    // Animate ONLY the changing sub-tab body or specific list panel (never bounce headers/nav/cards)
+    if (didSubTabChange) {
+        root.querySelector('[data-anim-panel="subtab"]')?.classList.add("zw-panel-enter");
+        pendingAnimPanel = null;
+    } else if (pendingAnimPanel) {
+        root.querySelector(`[data-anim-panel="${pendingAnimPanel}"]`)?.classList.add("zw-panel-enter");
+        pendingAnimPanel = null;
+    }
 
     if (state.activeTab === "home") {
         activeViewCleanup = bindHomeView(root, ctx);
@@ -737,7 +760,11 @@ function render() {
     }
 
     if (!state.authenticated) {
-        lastRenderedRouteKey = "";
+        lastRenderedMainTab = "";
+        lastRenderedSubTabKey = "";
+        lastActiveDockKey = "";
+        lastMobileMenuOpen = false;
+        pendingAnimPanel = null;
         root.innerHTML = renderPinLockView();
         return;
     }
@@ -791,6 +818,9 @@ const ctx = {
     lockVault,
     navigateTo,
     pushHistoryState: () => pushHistoryState(null),
+    markPanelChange: (panelKey) => {
+        pendingAnimPanel = panelKey || null;
+    },
     refreshDashboardData,
 };
 

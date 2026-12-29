@@ -308,7 +308,7 @@ function openProductDetailModal(product, ctx, { onBackToList = null } = {}) {
               </div>
             </div>
 
-            <div style="display:flex;flex-direction:column;gap:8px;">
+            <div data-modal-list style="display:flex;flex-direction:column;gap:8px;">
               <div style="font-size:12px;font-weight:800;color:var(--text-secondary);">Orders (${fmtNum(paged.total)})</div>
               ${
                   paged.total === 0
@@ -346,8 +346,9 @@ function openProductDetailModal(product, ctx, { onBackToList = null } = {}) {
         `;
     };
 
-    const mount = (panel) => {
+    const mount = (panel, { animateList = false } = {}) => {
         panel.innerHTML = renderBody();
+        if (animateList) panel.querySelector("[data-modal-list]")?.classList.add("zw-panel-enter");
         panel.querySelector("#btn-prod-back")?.addEventListener("click", () => {
             if (typeof window !== "undefined" && window.history?.state?.overlay === "modal" && onBackToList) {
                 window.history.back();
@@ -366,7 +367,7 @@ function openProductDetailModal(product, ctx, { onBackToList = null } = {}) {
             btn.addEventListener("click", () => {
                 if (btn.disabled) return;
                 page = Math.max(1, Number(btn.getAttribute("data-page")) || 1);
-                mount(panel);
+                mount(panel, { animateList: true });
             });
         });
     };
@@ -419,8 +420,9 @@ function openAllProductsModal(allProducts, ctx, { skipHistory = false } = {}) {
 
             ${
                 paged.total === 0
-                    ? `<div class="recessed" style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">No products match "${esc(search)}".</div>`
-                    : `<div style="display:flex;flex-direction:column;gap:8px;">
+                    ? `<div data-modal-list class="recessed" style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">No products match "${esc(search)}".</div>`
+                    : `<div data-modal-list style="display:flex;flex-direction:column;gap:10px;">
+                         <div style="display:flex;flex-direction:column;gap:8px;">
                          ${paged.items
                              .map(
                                  (item, idx) => `
@@ -443,23 +445,25 @@ function openAllProductsModal(allProducts, ctx, { skipHistory = false } = {}) {
                                  `
                              )
                              .join("")}
-                       </div>
-                       ${renderPaginationBar({
-                           page: paged.page,
-                           totalPages: paged.totalPages,
-                           total: paged.total,
-                           pageSize: 10,
-                           action: "all-products-page",
-                           label: "products",
-                           hideIfSingle: true,
-                       })}`
+                         </div>
+                         ${renderPaginationBar({
+                             page: paged.page,
+                             totalPages: paged.totalPages,
+                             total: paged.total,
+                             pageSize: 10,
+                             action: "all-products-page",
+                             label: "products",
+                             hideIfSingle: true,
+                         })}
+                       </div>`
             }
           </div>
         `;
     };
 
-    const mount = (panel, keepFocus = false, selPos = null) => {
+    const mount = (panel, keepFocus = false, selPos = null, animateList = false) => {
         panel.innerHTML = renderBody();
+        if (animateList && !keepFocus) panel.querySelector("[data-modal-list]")?.classList.add("zw-panel-enter");
         const searchEl = panel.querySelector("#modal-products-search");
         if (keepFocus && searchEl) {
             searchEl.focus();
@@ -468,13 +472,13 @@ function openAllProductsModal(allProducts, ctx, { skipHistory = false } = {}) {
         searchEl?.addEventListener("input", (e) => {
             search = e.target.value || "";
             page = 1;
-            mount(panel, true, e.target.selectionStart);
+            mount(panel, true, e.target.selectionStart, false);
         });
         panel.querySelectorAll("[data-prod-sort]").forEach((btn) => {
             btn.addEventListener("click", () => {
                 sortBy = btn.getAttribute("data-prod-sort") || "revenue";
                 page = 1;
-                mount(panel);
+                mount(panel, false, null, true);
             });
         });
         panel.querySelectorAll("[data-pick-product]").forEach((btn) => {
@@ -492,7 +496,7 @@ function openAllProductsModal(allProducts, ctx, { skipHistory = false } = {}) {
             btn.addEventListener("click", () => {
                 if (btn.disabled) return;
                 page = Math.max(1, Number(btn.getAttribute("data-page")) || 1);
-                mount(panel);
+                mount(panel, false, null, true);
             });
         });
     };
@@ -559,7 +563,7 @@ function openBuyerDetailModal(buyer, ctx, { onBackToList = null } = {}) {
                     : ""
             }
 
-            <div style="display:flex;flex-direction:column;gap:8px;">
+            <div data-modal-list style="display:flex;flex-direction:column;gap:8px;">
               <div style="font-size:12px;font-weight:800;color:var(--text-secondary);">Order History (${fmtNum(Math.max(totalOrders, paged.total))})</div>
               ${
                   paged.total === 0
@@ -603,8 +607,9 @@ function openBuyerDetailModal(buyer, ctx, { onBackToList = null } = {}) {
         `;
     };
 
-    const mount = (panel) => {
+    const mount = (panel, { animateList = false } = {}) => {
         panel.innerHTML = renderBody();
+        if (animateList) panel.querySelector("[data-modal-list]")?.classList.add("zw-panel-enter");
         panel.querySelector("#btn-buyer-back")?.addEventListener("click", () => {
             if (typeof window !== "undefined" && window.history?.state?.overlay === "modal" && onBackToList) {
                 window.history.back();
@@ -623,7 +628,7 @@ function openBuyerDetailModal(buyer, ctx, { onBackToList = null } = {}) {
             btn.addEventListener("click", () => {
                 if (btn.disabled) return;
                 page = Math.max(1, Number(btn.getAttribute("data-page")) || 1);
-                mount(panel);
+                mount(panel, { animateList: true });
             });
         });
     };
@@ -690,8 +695,9 @@ function openAllBuyersModal(allBuyers, ctx, { skipHistory = false } = {}) {
 
             ${
                 paged.total === 0
-                    ? `<div class="recessed" style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">No buyers match this filter.</div>`
-                    : `<div style="display:flex;flex-direction:column;gap:8px;">
+                    ? `<div data-modal-list class="recessed" style="padding:18px;text-align:center;font-size:12.5px;color:var(--text-muted);">No buyers match this filter.</div>`
+                    : `<div data-modal-list style="display:flex;flex-direction:column;gap:10px;">
+                         <div style="display:flex;flex-direction:column;gap:8px;">
                          ${paged.items
                              .map(
                                  (b, idx) => `
@@ -714,23 +720,25 @@ function openAllBuyersModal(allBuyers, ctx, { skipHistory = false } = {}) {
                                  `
                              )
                              .join("")}
-                       </div>
-                       ${renderPaginationBar({
-                           page: paged.page,
-                           totalPages: paged.totalPages,
-                           total: paged.total,
-                           pageSize: 10,
-                           action: "all-buyers-page",
-                           label: "buyers",
-                           hideIfSingle: true,
-                       })}`
+                         </div>
+                         ${renderPaginationBar({
+                             page: paged.page,
+                             totalPages: paged.totalPages,
+                             total: paged.total,
+                             pageSize: 10,
+                             action: "all-buyers-page",
+                             label: "buyers",
+                             hideIfSingle: true,
+                         })}
+                       </div>`
             }
           </div>
         `;
     };
 
-    const mount = (panel, keepFocus = false, selPos = null) => {
+    const mount = (panel, keepFocus = false, selPos = null, animateList = false) => {
         panel.innerHTML = renderBody();
+        if (animateList && !keepFocus) panel.querySelector("[data-modal-list]")?.classList.add("zw-panel-enter");
         const searchEl = panel.querySelector("#modal-buyers-search");
         if (keepFocus && searchEl) {
             searchEl.focus();
@@ -739,20 +747,20 @@ function openAllBuyersModal(allBuyers, ctx, { skipHistory = false } = {}) {
         searchEl?.addEventListener("input", (e) => {
             search = e.target.value || "";
             page = 1;
-            mount(panel, true, e.target.selectionStart);
+            mount(panel, true, e.target.selectionStart, false);
         });
         panel.querySelectorAll("[data-buyer-filter]").forEach((btn) => {
             btn.addEventListener("click", () => {
                 filter = btn.getAttribute("data-buyer-filter") || "ALL";
                 page = 1;
-                mount(panel);
+                mount(panel, false, null, true);
             });
         });
         panel.querySelectorAll("[data-buyer-sort]").forEach((btn) => {
             btn.addEventListener("click", () => {
                 sortBy = btn.getAttribute("data-buyer-sort") || "spend";
                 page = 1;
-                mount(panel);
+                mount(panel, false, null, true);
             });
         });
         panel.querySelectorAll("[data-pick-buyer]").forEach((btn) => {
@@ -770,7 +778,7 @@ function openAllBuyersModal(allBuyers, ctx, { skipHistory = false } = {}) {
             btn.addEventListener("click", () => {
                 if (btn.disabled) return;
                 page = Math.max(1, Number(btn.getAttribute("data-page")) || 1);
-                mount(panel);
+                mount(panel, false, null, true);
             });
         });
     };
