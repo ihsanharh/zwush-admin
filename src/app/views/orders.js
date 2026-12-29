@@ -176,6 +176,199 @@ function resolveLiveBrazilRate(state) {
     return Number(rates.tokenRateIdr) || null;
 }
 
+function fmtDateTimeSec(iso) {
+    if (!iso) return "-";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false,
+    });
+}
+
+function fmtStepGap(startIso, endIso) {
+    if (!startIso || !endIso) return "";
+    const a = new Date(startIso).getTime();
+    const b = new Date(endIso).getTime();
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return "";
+    const sec = Math.round((b - a) / 1000);
+    if (sec < 60) return `+${sec}s`;
+    const mins = Math.floor(sec / 60);
+    const rem = sec % 60;
+    if (mins < 60) return rem > 0 ? `+${mins}m ${rem}s` : `+${mins}m`;
+    const hrs = Math.floor(mins / 60);
+    return `+${hrs}h ${mins % 60}m`;
+}
+
+function hasOrderRecoveryHistory(order) {
+    if (!order) return false;
+    if (order.initialFailureReason) return true;
+    const hist = Array.isArray(order.retryHistory) ? order.retryHistory : [];
+    return hist.some((ev) =>
+        ["FAILED", "ADMIN_RETRY", "BUYER_RETRY", "GAMERTAG_UPDATED", "MANUAL_COMPLETE"].includes(
+            String(ev?.type || "").toUpperCase()
+        )
+    );
+}
+
+function describeTimelineEvent(ev) {
+    const type = String(ev?.type || "").toUpperCase();
+    const actor = ev?.actor ? ` · ${ev.actor}` : "";
+    if (type === "PAID") return { label: `Paid${actor}`, color: "var(--info)" };
+    if (type === "GIFTING_STARTED") return { label: "Gifting Started", color: "var(--accent-text)" };
+    if (type === "FAILED") return { label: `Failed${actor}`, color: "var(--danger)" };
+    if (type === "ADMIN_RETRY") return { label: "Admin Manual Retry", color: "var(--warning)" };
+    if (type === "BUYER_RETRY") return { label: "Buyer Self-Retry", color: "var(--warning)" };
+    if (type === "GAMERTAG_UPDATED") return { label: `Gamertag Updated${actor}`, color: "var(--purple)" };
+    if (type === "MANUAL_COMPLETE") return { label: "Completed Manually (Admin)", color: "var(--success)" };
+    if (type === "COMPLETED") return { label: "Gifting Completed", color: "var(--success)" };
+    return { label: type || "Event", color: "var(--text-secondary)" };
+}
+
+function renderOrderLifecycleSection(order) {
+    const paidAt = order.paidAt || order.payments?.[0]?.receivedAt || null;
+    const giftingAt = order.giftingStartedAt || null;
+    const completedAt = order.completedAt || null;
+    const steps = [
+        {
+            label: "Created",
+            ts: order.createdAt,
+            gap: "",
+            done: Boolean(order.createdAt),
+            tone: "var(--text-primary)",
+            extra: order.buyerGamertag && order.buyerGamertag.toLowerCase() !== String(order.gamertag || "").toLowerCase()
+                ? `Buyer: ${order.buyerGamertag}`
+                : "",
+        },
+        {
+            label: "Paid At",
+            ts: paidAt,
+            gap: fmtStepGap(order.createdAt, paidAt),
+            done: Boolean(paidAt),
+            tone: "var(--info)",
+            extra: "",
+        },
+        {
+            label: "Gifting",
+            ts: giftingAt,
+            gap: fmtStepGap(paidAt || order.createdAt, giftingAt),
+            done: Boolean(giftingAt),
+            tone: "var(--accent-text)",
+            extra: order.fulfilledAccountGamertag ? `Bot: ${order.fulfilledAccountGamertag}` : "",
+        },
+        {
+            label:
+                order.status === "REFUNDED"
+                    ? "Refunded At"
+                    : order.status === "CANCELLED"
+                    ? "Cancelled At"
+                    : "Completed At",
+            ts:
+                order.status === "REFUNDED"
+                    ? order.refundedAt
+                    : order.status === "CANCELLED"
+                    ? order.cancelledAt
+                    : completedAt,
+            gap:
+                completedAt && paidAt
+                    ? `${fmtStepGap(paidAt, completedAt)} total`
+                    : completedAt && giftingAt
+                    ? fmtStepGap(giftingAt, completedAt)
+                    : "",
+            done: Boolean(completedAt || order.refundedAt || order.cancelledAt),
+            tone:
+                order.status === "REFUNDED" || order.status === "CANCELLED"
+                    ? "var(--danger)"
+                    : "var(--success)",
+            extra: "",
+        },
+    ];
+
+    return `
+      <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:8px;font-size:12px;">
+        <div style="font-weight:800;font-size:12px;color:var(--text-primary);">Order Lifecycle Timeline</div>
+        <div style="display:flex;flex-direction:column;gap:7px;">
+          ${steps
+              .map(
+                  (s) => `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                        <span style="width:8px;height:8px;border-radius:99px;flex-shrink:0;background:${s.done ? s.tone : "var(--border-strong)"};"></span>
+                        <span style="font-weight:700;color:${s.done ? "var(--text-primary)" : "var(--text-muted)"};">${esc(s.label)}</span>
+                        ${s.extra ? `<span class="mono" style="font-size:11px;color:var(--text-muted);">(${esc(s.extra)})</span>` : ""}
+                      </div>
+                      <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                        ${s.gap ? `<span class="badge badge-muted mono" style="font-size:10px;padding:1px 6px;">${esc(s.gap)}</span>` : ""}
+                        <span class="mono" style="color:${s.done ? "var(--text-secondary)" : "var(--text-muted)"};">${s.ts ? esc(fmtDateTimeSec(s.ts)) : "Pending"}</span>
+                      </div>
+                    </div>
+                  `
+              )
+              .join("")}
+        </div>
+      </div>
+    `;
+}
+
+function renderFailureAndRetryHistorySection(order) {
+    const history = Array.isArray(order.retryHistory) ? order.retryHistory : [];
+    const hasInitial = Boolean(order.initialFailureReason);
+    const hasNotableEvents = history.some((ev) =>
+        ["FAILED", "ADMIN_RETRY", "BUYER_RETRY", "GAMERTAG_UPDATED", "MANUAL_COMPLETE"].includes(
+            String(ev?.type || "").toUpperCase()
+        )
+    );
+    if (!hasInitial && !hasNotableEvents) return "";
+
+    const recovered = order.status === "SUCCESS";
+    return `
+      <div style="padding:12px;border-radius:14px;background:var(--warning-soft);border:1px solid rgba(251,191,36,0.3);display:flex;flex-direction:column;gap:8px;font-size:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <strong style="color:var(--warning);font-size:12.5px;">
+            ${recovered ? "Initial Failure Preserved (Recovered After Retry)" : "Failure &amp; Retry Audit"}
+          </strong>
+          ${order.initialFailedAt ? `<span class="mono" style="font-size:11px;color:var(--text-secondary);">First failed: ${esc(fmtDateTimeSec(order.initialFailedAt))}</span>` : ""}
+        </div>
+        ${
+            hasInitial
+                ? `<div style="padding:8px 10px;border-radius:10px;background:var(--bg-surface);color:var(--text-primary);font-size:12px;">
+                     <span style="color:var(--danger);font-weight:700;">Initial Failure:</span> ${esc(order.initialFailureReason)}
+                   </div>`
+                : ""
+        }
+        ${
+            history.length > 0
+                ? `<div style="display:flex;flex-direction:column;gap:5px;padding-top:4px;border-top:1px solid rgba(251,191,36,0.2);">
+                     ${history
+                         .map((ev) => {
+                             const meta = describeTimelineEvent(ev);
+                             const gtChange =
+                                 ev.fromGamertag && ev.toGamertag && ev.fromGamertag !== ev.toGamertag
+                                     ? ` (${ev.fromGamertag} → ${ev.toGamertag})`
+                                     : "";
+                             const acct = ev.accountGamertag ? ` via ${ev.accountGamertag}` : "";
+                             return `
+                               <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+                                 <div style="min-width:0;">
+                                   <strong style="color:${meta.color};">${esc(meta.label)}${esc(gtChange)}${esc(acct)}</strong>
+                                   ${ev.reason ? `<div style="color:var(--text-secondary);font-size:11.5px;margin-top:1px;">${esc(ev.reason)}</div>` : ""}
+                                 </div>
+                                 <span class="mono" style="font-size:11px;color:var(--text-muted);flex-shrink:0;">${esc(fmtDateTimeSec(ev.at))}</span>
+                               </div>
+                             `;
+                         })
+                         .join("")}
+                   </div>`
+                : ""
+        }
+      </div>
+    `;
+}
+
 function renderOrderDetailCard(order, state) {
     if (!order) {
         return `<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:13px;">Select an order to inspect details and run actions.</div>`;
@@ -183,6 +376,8 @@ function renderOrderDetailCard(order, state) {
 
     const silent = Boolean(state.orderActionSilent);
     const cost = computeOrderCost(order, resolveLiveBrazilRate(state));
+    const showRetriedBadge =
+        hasOrderRecoveryHistory(order) && !["FAILED", "INSUFFICIENT_TOKENS"].includes(String(order.status || "").toUpperCase());
 
     return `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
@@ -191,6 +386,7 @@ function renderOrderDetailCard(order, state) {
           <h3 style="margin:2px 0 0;font-size:17px;font-weight:900;">${esc(order.itemName)}</h3>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;">
+          ${showRetriedBadge ? `<span class="badge badge-warning">RETRIED</span>` : ""}
           <span class="badge ${cost.era.badgeCls}">${esc(cost.era.shortLabel)}</span>
           ${orderStatusBadges(order)}
         </div>
@@ -203,7 +399,7 @@ function renderOrderDetailCard(order, state) {
         </div>
         <div style="display:flex;justify-content:space-between;gap:8px;">
           <span style="color:var(--text-muted);">Buyer (${esc(order.platform)})</span>
-          <span class="mono truncate" style="max-width:210px;">${esc(order.platformUserId || "-")}</span>
+          <span class="mono truncate" style="max-width:210px;">${esc(order.buyerGamertag || order.platformUserId || "-")}</span>
         </div>
         <div style="display:flex;justify-content:space-between;gap:8px;">
           <span style="color:var(--text-muted);">Nominal (Code ${esc(order.uniqueCode)})</span>
@@ -229,15 +425,14 @@ function renderOrderDetailCard(order, state) {
           <span style="color:var(--text-muted);">Est. Profit &amp; Margin</span>
           <strong class="mono" style="color:${cost.profitIdr >= 0 ? "var(--success)" : "var(--danger)"};">${fmtRp(cost.profitIdr)} (${cost.marginPercent}%)</strong>
         </div>
-        <div style="display:flex;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--border);">
-          <span style="color:var(--text-muted);">Created</span>
-          <span class="mono">${esc(fmtDateTime(order.createdAt))}</span>
-        </div>
       </div>
+
+      ${renderOrderLifecycleSection(order)}
+      ${renderFailureAndRetryHistorySection(order)}
 
       ${
           order.failureReason
-              ? `<div style="padding:10px 12px;border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:12.5px;font-weight:600;">Failure: ${esc(order.failureReason)}</div>`
+              ? `<div style="padding:10px 12px;border-radius:10px;background:var(--danger-soft);color:var(--danger);font-size:12.5px;font-weight:600;">Current Failure: ${esc(order.failureReason)}</div>`
               : ""
       }
       ${
@@ -299,6 +494,9 @@ function renderOrdersSplitContent(state) {
               .map((o) => {
                   const isSel = selected && selected.id === o.id;
                   const cost = computeOrderCost(o, liveBrazilRate);
+                  const wasRetried =
+                      hasOrderRecoveryHistory(o) &&
+                      !["FAILED", "INSUFFICIENT_TOKENS"].includes(String(o.status || "").toUpperCase());
                   return `
                     <div
                       class="surface"
@@ -310,6 +508,7 @@ function renderOrdersSplitContent(state) {
                           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                             <strong class="mono">${esc(o.id)}</strong>
                             ${orderStatusBadges(o)}
+                            ${wasRetried ? `<span class="badge badge-warning">RETRIED</span>` : ""}
                             <span class="badge ${cost.era.badgeCls}">${esc(cost.era.shortLabel)}</span>
                             <span class="badge badge-muted">${esc(o.platform)}</span>
                           </div>
@@ -329,6 +528,8 @@ function renderOrdersSplitContent(state) {
                       ${
                           o.failureReason
                               ? `<div style="margin-top:8px;font-size:12px;color:var(--danger);font-weight:600;" class="truncate">${esc(o.failureReason)}</div>`
+                              : wasRetried && o.initialFailureReason
+                              ? `<div style="margin-top:8px;font-size:11.5px;color:var(--warning);font-weight:600;" class="truncate">Initial fail: ${esc(o.initialFailureReason)}</div>`
                               : ""
                       }
                       <div class="mobile-only" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">

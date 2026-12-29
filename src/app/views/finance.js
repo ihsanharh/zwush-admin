@@ -417,12 +417,12 @@ function renderTreasuryCards(state, summary) {
         <div class="surface" style="padding:18px;display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <span style="font-size:12.5px;font-weight:700;color:var(--text-muted);">GoPay Merchant</span>
-            <span class="badge badge-accent mono">QRIS</span>
+            <span class="badge badge-accent mono">QRIS · Auto 07:05 WIB</span>
           </div>
           <div class="mono" style="font-size:24px;font-weight:900;letter-spacing:-0.02em;">${fmtRp(qrisAmt)}</div>
           <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);">
             <span>${qrisPct}% of liquid cash</span>
-            <button type="button" data-open-balance-sync="transfer" style="color:var(--accent-text);font-weight:700;">Settle to Bank &rarr;</button>
+            <button type="button" data-open-balance-sync="transfer" style="color:var(--accent-text);font-weight:700;">Manual Settle &rarr;</button>
           </div>
         </div>
 

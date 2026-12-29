@@ -153,6 +153,14 @@ describe("zwush-admin custom UI component renderers", () => {
                 totalNominal: 79124,
                 status: "FAILED",
                 failureReason: "Gamertag not found",
+                initialFailureReason: "Gamertag not found",
+                initialFailedAt: "2026-12-14T09:01:30.000Z",
+                paidAt: "2026-12-14T09:01:00.000Z",
+                giftingStartedAt: "2026-12-14T09:01:05.000Z",
+                retryHistory: [
+                    { type: "PAID", at: "2026-12-14T09:01:00.000Z", actor: "SYSTEM" },
+                    { type: "FAILED", at: "2026-12-14T09:01:30.000Z", actor: "SYSTEM", reason: "Gamertag not found" },
+                ],
                 createdAt: "2026-12-14T09:00:00.000Z",
             },
             {
@@ -168,6 +176,30 @@ describe("zwush-admin custom UI component renderers", () => {
                 refundRequestedAt: "2026-12-14T08:00:00.000Z",
                 refundRequestedReason: "Buyer requested refund",
                 createdAt: "2026-12-14T07:50:00.000Z",
+            },
+            {
+                id: "ORD-TEST0003",
+                platform: "web",
+                platformUserId: "web-guest",
+                gamertag: "FixedTag",
+                itemName: "Ultimate Rank",
+                tokenCost: 15,
+                uniqueCode: 77,
+                totalNominal: 168077,
+                status: "SUCCESS",
+                failureReason: null,
+                initialFailureReason: "Player TypoTag not found",
+                initialFailedAt: "2026-12-14T09:10:00.000Z",
+                paidAt: "2026-12-14T09:09:00.000Z",
+                giftingStartedAt: "2026-12-14T09:12:05.000Z",
+                completedAt: "2026-12-14T09:12:34.000Z",
+                fulfilledAccountGamertag: "ZwushGift01",
+                retryHistory: [
+                    { type: "FAILED", at: "2026-12-14T09:10:00.000Z", actor: "SYSTEM", reason: "Player TypoTag not found" },
+                    { type: "GAMERTAG_UPDATED", at: "2026-12-14T09:12:00.000Z", actor: "ADMIN", fromGamertag: "TypoTag", toGamertag: "FixedTag" },
+                    { type: "COMPLETED", at: "2026-12-14T09:12:34.000Z", actor: "SYSTEM", accountGamertag: "ZwushGift01" },
+                ],
+                createdAt: "2026-12-14T09:08:00.000Z",
             },
         ];
 
@@ -185,6 +217,12 @@ describe("zwush-admin custom UI component renderers", () => {
         });
         expect(ordersHtml).toContain("Success Rate");
         expect(ordersHtml).toContain("Avg Order Value");
+        expect(ordersHtml).toContain("Order Lifecycle Timeline");
+        expect(ordersHtml).toContain("Paid At");
+        expect(ordersHtml).toContain("Gifting");
+        expect(ordersHtml).toContain("Completed At");
+        expect(ordersHtml).toContain("Initial Failure:");
+        expect(ordersHtml).toContain("RETRIED");
         expect(ordersHtml).toContain("ORD-TEST0001");
         expect(ordersHtml).toContain("Edit Gamertag");
         expect(ordersHtml).toContain("Retry Gift");
