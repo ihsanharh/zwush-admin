@@ -5,11 +5,14 @@ import {
     fmtNum,
     fmtRp,
     ICONS,
+    paginateItems,
     renderCustomSelect,
+    renderPaginationBar,
     renderPillGroup,
     showToast,
     statusBadge,
     wireCustomSelects,
+    wirePagination,
     wirePillGroup,
 } from "../components.js";
 import {
@@ -291,11 +294,11 @@ export async function loadFinanceTransactions(ctx, options = {}) {
         params.set("search", state.txSearch.trim());
     }
     params.set("page", String(state.txPage || 1));
-    params.set("limit", "25");
+    params.set("limit", "10");
 
     const res = await apiGet(`/api/admin/finance/transactions?${params.toString()}`, options);
     state.txItems = Array.isArray(res.items) ? res.items : [];
-    state.txPagination = res.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
+    state.txPagination = res.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 };
     return res;
 }
 
@@ -670,7 +673,7 @@ function renderMonthlyMatrixCard(summary) {
     `;
 }
 
-function renderExpensesSection(summary) {
+function renderExpensesSection(state, summary) {
     const op = summary?.opExpenses || {
         totalIdr: 0,
         opCostIdr: 0,
@@ -681,6 +684,8 @@ function renderExpensesSection(summary) {
         tokenWriteOffIdr: 0,
         items: [],
     };
+    const opPaged = paginateItems(op.items || [], state.opExpPage || 1, 10);
+    state.opExpPage = opPaged.page;
 
     return `
       <div class="surface" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
@@ -717,10 +722,10 @@ function renderExpensesSection(summary) {
         </div>
 
         ${
-            !op.items || op.items.length === 0
+            opPaged.total === 0
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">No OP costs or giveaway burns recorded in this range.</div>`
-                : `<div style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;">
-                    ${op.items
+                : `<div style="display:flex;flex-direction:column;gap:6px;">
+                    ${opPaged.items
                         .map(
                             (e) => `
                               <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;">
@@ -743,7 +748,16 @@ function renderExpensesSection(summary) {
                             `
                         )
                         .join("")}
-                   </div>`
+                   </div>
+                   ${renderPaginationBar({
+                       page: opPaged.page,
+                       totalPages: opPaged.totalPages,
+                       total: opPaged.total,
+                       pageSize: 10,
+                       action: "op-exp-page",
+                       label: "expenses",
+                       hideIfSingle: true,
+                   })}`
         }
       </div>
     `;
@@ -854,15 +868,16 @@ function renderTransactionsTable(state, summary) {
           </table>
         </div>
 
-        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px solid var(--border);font-size:12px;">
-          <span class="mono" style="color:var(--text-muted);">
-            Page ${pagination.page} of ${pagination.totalPages} &middot; ${fmtNum(pagination.total)} transactions
-          </span>
-          <div style="display:flex;gap:8px;">
-            <button type="button" id="btn-tx-prev" class="btn btn-sm btn-secondary btn-pill" ${pagination.page <= 1 ? "disabled" : ""}>Prev</button>
-            <button type="button" id="btn-tx-next" class="btn btn-sm btn-secondary btn-pill" ${pagination.page >= pagination.totalPages ? "disabled" : ""}>Next</button>
-          </div>
-        </div>
+        ${renderPaginationBar({
+            page: pagination.page,
+            totalPages: pagination.totalPages,
+            total: pagination.total,
+            pageSize: pagination.limit || 10,
+            action: "tx-page",
+            label: "transactions",
+            prevId: "btn-tx-prev",
+            nextId: "btn-tx-next",
+        })}
       </div>
     `;
 }
@@ -1138,7 +1153,7 @@ export function renderFinanceView(ctx) {
                   ${renderCategoriesSection(summary)}
                   ${renderEraBreakdownSection(summary)}
                   ${renderMonthlyMatrixCard(summary)}
-                  ${renderExpensesSection(summary)}
+                  ${renderExpensesSection(state, summary)}
                   ${renderTransactionsTable(state, summary)}
                 `
                 : subTab === "wallets"
@@ -1192,6 +1207,7 @@ export function bindFinanceView(rootEl, ctx) {
             const next = btn.getAttribute("data-finance-subtab") || "pnl";
             if (next === (ctx.state.financeSubTab || "pnl")) return;
             ctx.state.financeSubTab = next;
+            ctx.pushHistoryState?.();
             ctx.render();
             if (next === "ledger" && (ctx.state.ledgerEntries || []).length === 0) {
                 try {
@@ -1261,19 +1277,16 @@ export function bindFinanceView(rootEl, ctx) {
         }, 280);
     });
 
-    viewRoot.querySelector("#btn-tx-prev")?.addEventListener("click", () => {
-        if ((ctx.state.txPage || 1) > 1) {
-            ctx.state.txPage -= 1;
-            void reloadTx();
-        }
+    wirePagination(viewRoot, "tx-page", (nextPage) => {
+        if (nextPage === (ctx.state.txPage || 1)) return;
+        ctx.state.txPage = nextPage;
+        void reloadTx();
     });
 
-    viewRoot.querySelector("#btn-tx-next")?.addEventListener("click", () => {
-        const totalPages = ctx.state.txPagination?.totalPages || 1;
-        if ((ctx.state.txPage || 1) < totalPages) {
-            ctx.state.txPage = (ctx.state.txPage || 1) + 1;
-            void reloadTx();
-        }
+    wirePagination(viewRoot, "op-exp-page", (nextPage) => {
+        if (nextPage === (ctx.state.opExpPage || 1)) return;
+        ctx.state.opExpPage = nextPage;
+        ctx.render();
     });
 
     // Live Price Calculator bindings (when Calculators sub-tab is active)

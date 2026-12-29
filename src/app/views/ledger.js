@@ -10,10 +10,12 @@ import {
     openModal,
     renderCustomSelect,
     renderCustomSwitch,
+    renderPaginationBar,
     renderPillGroup,
     showToast,
     toLocalDateTimeInputValue,
     wireCustomSelects,
+    wirePagination,
     wirePillGroup,
 } from "../components.js";
 import {
@@ -1518,11 +1520,11 @@ export async function loadLedgerData(ctx, options = {}) {
         params.set("search", state.ledgerSearch.trim());
     }
     params.set("page", String(state.ledgerPage || 1));
-    params.set("limit", "25");
+    params.set("limit", "10");
 
     const res = await apiGet(`/api/admin/ledger?${params.toString()}`, options);
     state.ledgerEntries = Array.isArray(res.entries) ? res.entries : [];
-    state.ledgerPagination = res.pagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
+    state.ledgerPagination = res.pagination || { page: 1, limit: 10, total: 0, totalPages: 1 };
     if (res.rates) {
         state.ledgerRates = res.rates;
     }
@@ -1615,7 +1617,7 @@ function filterAndPaginateHistoricRows(rows, state) {
         }
         return true;
     });
-    const limit = 25;
+    const limit = 10;
     const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / limit));
     const page = Math.min(totalPages, Math.max(1, Number(state.ledgerPage) || 1));
@@ -1650,7 +1652,7 @@ export function renderLedgerView(ctx) {
     ];
 
     let entries = liveEntries;
-    let pagination = state.ledgerPagination || { page: 1, limit: 25, total: 0, totalPages: 1 };
+    let pagination = state.ledgerPagination || { page: 1, limit: 10, total: 0, totalPages: 1 };
     const isHistoric = methodTab === "WINDOWS" || methodTab === "TURKEY";
     if (methodTab === "WINDOWS") {
         const res = filterAndPaginateHistoricRows(winRows, state);
@@ -1808,15 +1810,16 @@ export function renderLedgerView(ctx) {
             </table>
           </div>
 
-          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-top:8px;border-top:1px solid var(--border);font-size:12px;">
-            <span class="mono" style="color:var(--text-muted);">
-              Page ${pagination.page} of ${pagination.totalPages} &middot; ${fmtNum(pagination.total)} entries
-            </span>
-            <div style="display:flex;gap:8px;">
-              <button type="button" id="btn-ledger-prev" class="btn btn-sm btn-secondary" ${pagination.page <= 1 ? "disabled" : ""}>Prev</button>
-              <button type="button" id="btn-ledger-next" class="btn btn-sm btn-secondary" ${pagination.page >= pagination.totalPages ? "disabled" : ""}>Next</button>
-            </div>
-          </div>
+          ${renderPaginationBar({
+              page: pagination.page,
+              totalPages: pagination.totalPages,
+              total: pagination.total,
+              pageSize: pagination.limit || 10,
+              action: "ledger-page",
+              label: "entries",
+              prevId: "btn-ledger-prev",
+              nextId: "btn-ledger-next",
+          })}
         </div>
       </div>
     `;
@@ -1941,27 +1944,12 @@ export function bindLedgerView(rootEl, ctx) {
         }, 280);
     });
 
-    viewRoot.querySelector("#btn-ledger-prev")?.addEventListener("click", () => {
-        if ((ctx.state.ledgerPage || 1) > 1) {
-            ctx.state.ledgerPage -= 1;
-            if ((ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL") {
-                void reloadLedger();
-            } else {
-                ctx.render();
-            }
-        }
-    });
-
-    viewRoot.querySelector("#btn-ledger-next")?.addEventListener("click", () => {
-        const isLive = (ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL";
-        if (isLive) {
-            const totalPages = ctx.state.ledgerPagination?.totalPages || 1;
-            if ((ctx.state.ledgerPage || 1) < totalPages) {
-                ctx.state.ledgerPage = (ctx.state.ledgerPage || 1) + 1;
-                void reloadLedger();
-            }
+    wirePagination(viewRoot, "ledger-page", (nextPage) => {
+        if (nextPage === (ctx.state.ledgerPage || 1)) return;
+        ctx.state.ledgerPage = nextPage;
+        if ((ctx.state.ledgerMethodTab || "BRAZIL") === "BRAZIL") {
+            void reloadLedger();
         } else {
-            ctx.state.ledgerPage = (ctx.state.ledgerPage || 1) + 1;
             ctx.render();
         }
     });

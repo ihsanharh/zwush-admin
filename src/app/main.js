@@ -1,5 +1,16 @@
 import { apiGet, apiPost, setUnauthorizedHandler } from "./api.js";
-import { brandMark, closeModal, esc, fmtNum, fmtRp, ICONS, showToast } from "./components.js";
+import {
+    brandMark,
+    closeModal,
+    esc,
+    fmtNum,
+    fmtRp,
+    handleModalBackStep,
+    ICONS,
+    isModalOpen,
+    setModalHistoryHandlers,
+    showToast,
+} from "./components.js";
 import { getTheme, initTheme, toggleTheme } from "./theme.js";
 import { bindHomeView, renderHomeView } from "./views/home.js";
 import {
@@ -127,10 +138,11 @@ const state = {
     txSearch: "",
     txPage: 1,
     txItems: [],
-    txPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
+    txPagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
     txLoading: false,
+    opExpPage: 1,
     ledgerEntries: [],
-    ledgerPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
+    ledgerPagination: { page: 1, limit: 10, total: 0, totalPages: 1 },
     ledgerRates: null,
     ledgerAccountFilter: "ALL",
     ledgerTypeFilter: "ALL",
@@ -139,6 +151,13 @@ const state = {
     ledgerSearch: "",
     ledgerPage: 1,
     ledgerLoading: false,
+    orderPage: 1,
+    liveNowPage: 1,
+    liveFrequentPage: 1,
+    visitorProfilePage: 1,
+    hiveCatalogPage: 1,
+    vouchersPage: 1,
+    accountsPage: 1,
 };
 
 let activeViewCleanup = null;
@@ -165,12 +184,89 @@ function resolveRouteFromUrl(rawUrl) {
     }
 }
 
-function syncUrlToTab(tab) {
-    if (typeof window === "undefined" || !window.history?.replaceState) return;
-    const targetPath = tab === "home" ? "/" : `/${tab}`;
-    if (window.location.pathname !== targetPath) {
-        window.history.replaceState(null, "", targetPath);
+let ignoreNextPopstate = false;
+let modalHistoryDepth = 0;
+
+function tabToPath(tab) {
+    return tab === "home" ? "/" : `/${tab}`;
+}
+
+function buildHistorySnapshot(overlay = null) {
+    return {
+        zwushVault: true,
+        tab: state.activeTab || "home",
+        financeSubTab: state.financeSubTab || "pnl",
+        liveSubTab: state.liveSubTab || "live",
+        storeSubTab: state.storeSubTab || "catalog",
+        orderFilter: state.orderFilter || "ALL",
+        selectedOrderId: state.selectedOrderId || null,
+        overlay,
+    };
+}
+
+function isSameNavSnapshot(a, b) {
+    if (!a || !b || !a.zwushVault || !b.zwushVault) return false;
+    return (
+        a.tab === b.tab &&
+        a.financeSubTab === b.financeSubTab &&
+        a.liveSubTab === b.liveSubTab &&
+        a.storeSubTab === b.storeSubTab &&
+        a.orderFilter === b.orderFilter &&
+        a.selectedOrderId === b.selectedOrderId &&
+        a.overlay === b.overlay
+    );
+}
+
+function pushHistoryState(overlay = null, { replace = false } = {}) {
+    if (typeof window === "undefined" || !window.history?.pushState) return;
+    const snap = buildHistorySnapshot(overlay);
+    const targetPath = tabToPath(snap.tab);
+    const cur = window.history.state;
+
+    if (replace || (overlay === null && cur?.zwushVault && cur.overlay)) {
+        if (overlay === null && cur?.overlay === "modal") {
+            modalHistoryDepth = 0;
+        }
+        window.history.replaceState(snap, "", targetPath);
+        return;
     }
+
+    if (overlay === "modal" && cur?.zwushVault && cur.overlay === "menu") {
+        modalHistoryDepth = 1;
+        window.history.replaceState(snap, "", targetPath);
+        return;
+    }
+
+    if (overlay === null && isSameNavSnapshot(cur, snap)) {
+        return;
+    }
+
+    if (overlay === "modal") {
+        modalHistoryDepth += 1;
+    }
+    window.history.pushState(snap, "", targetPath);
+}
+
+function popOverlayHistoryEntry(expectedOverlay) {
+    if (typeof window === "undefined" || !window.history?.back) return;
+    const cur = window.history.state;
+    if (!cur?.zwushVault || cur.overlay !== expectedOverlay) {
+        if (expectedOverlay === "modal") modalHistoryDepth = 0;
+        return;
+    }
+    if (expectedOverlay === "modal") {
+        const steps = Math.max(1, modalHistoryDepth);
+        modalHistoryDepth = 0;
+        ignoreNextPopstate = true;
+        if (steps > 1 && typeof window.history.go === "function") {
+            window.history.go(-steps);
+        } else {
+            window.history.back();
+        }
+        return;
+    }
+    ignoreNextPopstate = true;
+    window.history.back();
 }
 
 async function refreshDashboardData({ quiet = false } = {}) {
@@ -657,6 +753,7 @@ function navigateTo(tab, optionsOrOrderId = null) {
             ? optionsOrOrderId
             : {};
 
+    closeModal({ fromPopstate: true });
     const normalizedTab = tab === "ledger" ? "finance" : tab;
     state.activeTab = normalizedTab;
     state.mobileMenuOpen = false;
@@ -678,7 +775,9 @@ function navigateTo(tab, optionsOrOrderId = null) {
     if (opts.orderId) {
         state.selectedOrderId = opts.orderId;
     }
-    syncUrlToTab(normalizedTab);
+    if (!opts.fromPopstate) {
+        pushHistoryState(null, { replace: Boolean(opts.replace) });
+    }
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
     if (state.authenticated) {
@@ -691,6 +790,7 @@ const ctx = {
     render,
     lockVault,
     navigateTo,
+    pushHistoryState: () => pushHistoryState(null),
     refreshDashboardData,
 };
 
@@ -698,6 +798,54 @@ function bindGlobalEvents() {
     let lastScrollY = typeof window !== "undefined" ? window.scrollY || 0 : 0;
 
     if (typeof window !== "undefined") {
+        window.addEventListener("popstate", (event) => {
+            if (ignoreNextPopstate) {
+                ignoreNextPopstate = false;
+                return;
+            }
+
+            // 1. If any dialog / bottom sheet is open, Back steps back or closes it first
+            if (isModalOpen()) {
+                modalHistoryDepth = Math.max(0, modalHistoryDepth - 1);
+                handleModalBackStep();
+                if (!isModalOpen() && event.state?.zwushVault && event.state.overlay === "menu") {
+                    state.mobileMenuOpen = true;
+                    render();
+                }
+                return;
+            }
+
+            // 2. If the mobile floating Menu popover is open, Back closes it cleanly
+            if (state.mobileMenuOpen) {
+                state.mobileMenuOpen = false;
+                render();
+                return;
+            }
+
+            if (!state.authenticated) return;
+
+            // 3. Restore previous tab / sub-tab / filter state from history stack
+            const snap = event.state?.zwushVault ? event.state : null;
+            if (snap) {
+                state.activeTab = snap.tab || "home";
+                state.financeSubTab = snap.financeSubTab || "pnl";
+                state.liveSubTab = snap.liveSubTab || "live";
+                state.storeSubTab = snap.storeSubTab || "catalog";
+                state.orderFilter = snap.orderFilter || "ALL";
+                state.selectedOrderId = snap.selectedOrderId || null;
+                state.mobileMenuOpen = snap.overlay === "menu";
+            } else {
+                const route = resolveRouteFromUrl(window.location.href);
+                state.activeTab = route.tab || "home";
+                if (route.financeSubTab) state.financeSubTab = route.financeSubTab;
+                if (route.orderId) state.selectedOrderId = route.orderId;
+                state.mobileMenuOpen = false;
+            }
+
+            render();
+            void refreshDashboardData({ quiet: true });
+        });
+
         window.addEventListener(
             "scroll",
             () => {
@@ -761,7 +909,13 @@ function bindGlobalEvents() {
         }
 
         if (target.closest("[data-dock-menu]") && state.authenticated) {
-            state.mobileMenuOpen = !state.mobileMenuOpen;
+            const nextOpen = !state.mobileMenuOpen;
+            state.mobileMenuOpen = nextOpen;
+            if (nextOpen) {
+                pushHistoryState("menu");
+            } else {
+                popOverlayHistoryEntry("menu");
+            }
             render();
             return;
         }
@@ -774,14 +928,18 @@ function bindGlobalEvents() {
         }
 
         if (target.closest("#btn-theme-toggle") || target.closest("#btn-mobile-theme-toggle")) {
+            const wasMenuOpen = state.mobileMenuOpen;
             state.mobileMenuOpen = false;
+            if (wasMenuOpen) popOverlayHistoryEntry("menu");
             toggleTheme();
             render();
             return;
         }
 
         if (target.closest("#btn-lock-session") || target.closest("#btn-mobile-lock-session")) {
+            const wasMenuOpen = state.mobileMenuOpen;
             state.mobileMenuOpen = false;
+            if (wasMenuOpen) popOverlayHistoryEntry("menu");
             void lockVault();
             return;
         }
@@ -820,6 +978,7 @@ function bindGlobalEvents() {
 
         if (state.mobileMenuOpen && !target.closest("#mobile-nav-root")) {
             state.mobileMenuOpen = false;
+            popOverlayHistoryEntry("menu");
             render();
         }
     });
@@ -844,6 +1003,7 @@ function bindGlobalEvents() {
             }
         } else if (e.key === "Escape" && state.mobileMenuOpen) {
             state.mobileMenuOpen = false;
+            popOverlayHistoryEntry("menu");
             render();
         }
     });
@@ -909,8 +1069,15 @@ async function bootstrap() {
         state.selectedOrderId = initialRoute.orderId;
     }
 
+    // Seed base SPA history entry and hook modal open/close to browser/Android Back button
+    pushHistoryState(null, { replace: true });
+    setModalHistoryHandlers({
+        onModalOpen: () => pushHistoryState("modal"),
+        onModalClose: () => popOverlayHistoryEntry("modal"),
+    });
+
     setUnauthorizedHandler(() => {
-        closeModal();
+        closeModal({ fromPopstate: true });
         if (state.authenticated) {
             state.authenticated = false;
             state.mobileMenuOpen = false;

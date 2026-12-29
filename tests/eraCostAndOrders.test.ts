@@ -315,7 +315,7 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
         expect(loaded.map((o: any) => o.id)).toEqual(["ORD-LIVE-1", "ORD-SHARED", "ORD-WIN-1", "HIVE-0001"]);
         expect(loaded.find((o: any) => o.id === "HIVE-0001")?.platform).toBe("manual_excel");
 
-        // 65 orders should render Load More (+15) and full All (65) count
+        // 65 orders should paginate 10 per page (7 pages) with full All (65) count
         const manyOrders = Array.from({ length: 65 }, (_, i) => ({
             id: `ORD-${String(i + 1).padStart(4, "0")}`,
             platform: "whatsapp",
@@ -335,15 +335,17 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
                 orderFilter: "ALL",
                 orderSort: "NEWEST",
                 orderSearch: "",
-                orderVisibleCount: 50,
+                orderPage: 1,
                 selectedOrderId: "ORD-0001",
                 orderActionSilent: false,
             },
         });
 
         expect(html).toContain("All (65)");
-        expect(html).toContain("Showing 50 of 65 matching orders");
-        expect(html).toContain("Load More (+15)");
+        expect(html).toContain("Showing 1&ndash;10 of 65 matching orders");
+        expect(html).toContain("Page 1/7");
+        expect(html).toContain('data-page-action="orders-page"');
+        expect(html).toContain('data-page="7"');
         expect(html).toContain("Brazil Method");
         expect(html).toContain("Mark as Prive");
         expect(html).toContain("COGS");

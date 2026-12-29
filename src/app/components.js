@@ -262,6 +262,123 @@ export function wirePillGroup(container, action, onChange) {
 }
 
 /**
+ * Slices an array into a 1-indexed page window (default 10 items per page).
+ */
+export function paginateItems(items, rawPage = 1, pageSize = 10) {
+    const arr = Array.isArray(items) ? items : [];
+    const size = Math.max(1, Number(pageSize) || 10);
+    const total = arr.length;
+    const totalPages = Math.max(1, Math.ceil(total / size));
+    const page = Math.min(totalPages, Math.max(1, Math.floor(Number(rawPage) || 1)));
+    const startIdx = (page - 1) * size;
+    const endIdx = Math.min(total, startIdx + size);
+    return {
+        items: arr.slice(startIdx, endIdx),
+        page,
+        pageSize: size,
+        total,
+        totalPages,
+        startIdx,
+        endIdx,
+    };
+}
+
+function buildPageTokens(page, totalPages) {
+    if (totalPages <= 5) {
+        return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const tokens = [1];
+    const start = Math.max(2, Math.min(page - 1, totalPages - 3));
+    const end = Math.min(totalPages - 1, Math.max(page + 1, 4));
+    if (start > 2) tokens.push("...");
+    for (let p = start; p <= end; p += 1) tokens.push(p);
+    if (end < totalPages - 1) tokens.push("...");
+    tokens.push(totalPages);
+    return tokens;
+}
+
+/**
+ * Renders a consistent, mobile-friendly pagination bar with smart page numbers + Prev/Next controls.
+ */
+export function renderPaginationBar({
+    page = 1,
+    totalPages = 1,
+    total = 0,
+    pageSize = 10,
+    action = "page",
+    label = "items",
+    prevId = "",
+    nextId = "",
+    hideIfSingle = false,
+} = {}) {
+    const safeTotal = Math.max(0, Number(total) || 0);
+    const safePages = Math.max(1, Number(totalPages) || 1);
+    const safePage = Math.min(safePages, Math.max(1, Math.floor(Number(page) || 1)));
+    const safeSize = Math.max(1, Number(pageSize) || 10);
+
+    if (hideIfSingle && safePages <= 1) return "";
+
+    const from = safeTotal === 0 ? 0 : (safePage - 1) * safeSize + 1;
+    const to = safeTotal === 0 ? 0 : Math.min(safeTotal, safePage * safeSize);
+    const tokens = buildPageTokens(safePage, safePages);
+
+    return `
+      <nav class="zw-pagination" aria-label="${esc(label)} pagination">
+        <span class="zw-pagination-meta mono">
+          ${safeTotal === 0 ? `0 ${esc(label)}` : `Showing ${fmtNum(from)}&ndash;${fmtNum(to)} of ${fmtNum(safeTotal)} ${esc(label)}`}
+        </span>
+        <div class="zw-pagination-controls">
+          <button
+            type="button"
+            ${prevId ? `id="${esc(prevId)}"` : ""}
+            class="zw-page-btn zw-page-nav"
+            data-page-action="${esc(action)}"
+            data-page="${Math.max(1, safePage - 1)}"
+            ${safePage <= 1 ? "disabled" : ""}
+            aria-label="Previous page"
+          >&lsaquo; Prev</button>
+          ${tokens
+              .map((tok) =>
+                  tok === "..."
+                      ? `<span class="zw-page-ellipsis" aria-hidden="true">&hellip;</span>`
+                      : `<button
+                           type="button"
+                           class="zw-page-btn mono ${tok === safePage ? "is-active" : ""}"
+                           data-page-action="${esc(action)}"
+                           data-page="${tok}"
+                           ${tok === safePage ? `aria-current="page"` : ""}
+                         >${tok}</button>`
+              )
+              .join("")}
+          <button
+            type="button"
+            ${nextId ? `id="${esc(nextId)}"` : ""}
+            class="zw-page-btn zw-page-nav"
+            data-page-action="${esc(action)}"
+            data-page="${Math.min(safePages, safePage + 1)}"
+            ${safePage >= safePages ? "disabled" : ""}
+            aria-label="Next page"
+          >Next &rsaquo;</button>
+        </div>
+      </nav>
+    `;
+}
+
+/**
+ * Wires click handlers for pagination buttons matching data-page-action inside container.
+ */
+export function wirePagination(container, action, onPageChange) {
+    if (!container || typeof onPageChange !== "function") return;
+    container.querySelectorAll(`[data-page-action="${action}"]`).forEach((btn) => {
+        btn.addEventListener("click", () => {
+            if (btn.disabled) return;
+            const nextPage = Math.max(1, Number(btn.getAttribute("data-page")) || 1);
+            onPageChange(nextPage, btn);
+        });
+    });
+}
+
+/**
  * Wires interactive open/close/select behavior for custom .zw-select controls inside container.
  */
 export function wireCustomSelects(container, onSelect) {
@@ -323,12 +440,51 @@ export function wireCustomSelects(container, onSelect) {
 }
 
 let activeModalCleanup = null;
+let activeModalOnBack = null;
+let modalHistoryHandlers = { onModalOpen: null, onModalClose: null };
+
+/**
+ * Registers history push/pop hooks so Android/browser Back closes open modals cleanly.
+ */
+export function setModalHistoryHandlers(handlers = {}) {
+    modalHistoryHandlers = {
+        onModalOpen: typeof handlers.onModalOpen === "function" ? handlers.onModalOpen : null,
+        onModalClose: typeof handlers.onModalClose === "function" ? handlers.onModalClose : null,
+    };
+}
+
+/**
+ * Returns true if a modal or mobile bottom sheet is currently open.
+ */
+export function isModalOpen() {
+    if (typeof document === "undefined") return false;
+    const root = document.getElementById("modal-root");
+    return Boolean(root && root.classList.contains("is-open"));
+}
+
+/**
+ * Handles a browser/Android Back press while a modal is open: steps back to a parent modal
+ * if registered via onBack, otherwise closes the active modal.
+ */
+export function handleModalBackStep() {
+    if (!isModalOpen()) return false;
+    const backFn = activeModalOnBack;
+    if (typeof backFn === "function") {
+        activeModalOnBack = null;
+        backFn();
+        return true;
+    }
+    closeModal({ fromPopstate: true });
+    return true;
+}
 
 /**
  * Closes the active modal / bottom sheet and unlocks page scroll.
  */
-export function closeModal() {
+export function closeModal({ fromPopstate = false } = {}) {
     if (typeof document === "undefined") return;
+    const wasOpen = isModalOpen();
+    activeModalOnBack = null;
     if (activeModalCleanup) {
         activeModalCleanup();
         activeModalCleanup = null;
@@ -340,14 +496,18 @@ export function closeModal() {
     }
     document.documentElement.classList.remove("modal-locked");
     document.body.classList.remove("modal-locked");
+    if (wasOpen && !fromPopstate) {
+        modalHistoryHandlers.onModalClose?.();
+    }
 }
 
 /**
  * Opens a responsive modal (bottom sheet on mobile <640px, centered dialog on >=640px).
  */
-export function openModal(contentHtml, onMount) {
+export function openModal(contentHtml, onMount, { skipHistory = false, pushEvenIfOpen = false, onBack = null } = {}) {
     if (typeof document === "undefined") return;
-    closeModal();
+    const wasAlreadyOpen = isModalOpen();
+    closeModal({ fromPopstate: true });
 
     const root = document.getElementById("modal-root");
     if (!root) return;
@@ -356,11 +516,16 @@ export function openModal(contentHtml, onMount) {
     root.classList.add("is-open");
     document.documentElement.classList.add("modal-locked");
     document.body.classList.add("modal-locked");
+    activeModalOnBack = typeof onBack === "function" ? onBack : null;
+
+    if ((!wasAlreadyOpen || pushEvenIfOpen) && !skipHistory) {
+        modalHistoryHandlers.onModalOpen?.();
+    }
 
     const panel = root.querySelector(".modal-panel");
 
-    const handleBackdropClick = (e) => {
-        if (e.target === root) {
+    const handleRootClick = (e) => {
+        if (e.target === root || e.target.closest("[data-modal-close]")) {
             closeModal();
         }
     };
@@ -370,15 +535,12 @@ export function openModal(contentHtml, onMount) {
         }
     };
 
-    root.addEventListener("click", handleBackdropClick);
+    root.addEventListener("click", handleRootClick);
     document.addEventListener("keydown", handleKeyDown);
-    root.querySelectorAll("[data-modal-close]").forEach((btn) => {
-        btn.addEventListener("click", () => closeModal());
-    });
 
     const unmountExtra = typeof onMount === "function" ? onMount(panel, closeModal) : null;
     activeModalCleanup = () => {
-        root.removeEventListener("click", handleBackdropClick);
+        root.removeEventListener("click", handleRootClick);
         document.removeEventListener("keydown", handleKeyDown);
         if (typeof unmountExtra === "function") {
             unmountExtra();

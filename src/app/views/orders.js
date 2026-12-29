@@ -8,8 +8,10 @@ import {
     openConfirmModal,
     openModal,
     closeModal,
+    paginateItems,
     renderCustomSelect,
     renderCustomSwitch,
+    renderPaginationBar,
     renderPillGroup,
     showToast,
     statusBadge,
@@ -17,7 +19,7 @@ import {
 } from "../components.js";
 import { computeLatestRestockRates, computeOrderCost, isStaleTurkeyFallbackRate } from "../eraCost.js";
 
-const DEFAULT_VISIBLE_ORDERS = 50;
+const ORDERS_PER_PAGE = 10;
 
 export function isOrderMarkedPrive(orderId, ledgerEntries = []) {
     if (!orderId || !Array.isArray(ledgerEntries)) return false;
@@ -464,9 +466,14 @@ function renderOrderDetailCard(order, state) {
 
 function renderOrdersSplitContent(state) {
     const filtered = getFilteredAndSortedOrders(state);
-    const visibleLimit = Math.max(DEFAULT_VISIBLE_ORDERS, Number(state.orderVisibleCount) || DEFAULT_VISIBLE_ORDERS);
-    const visibleOrders = filtered.slice(0, visibleLimit);
-    const selected = filtered.find((o) => o.id === state.selectedOrderId) || visibleOrders[0] || null;
+    const paged = paginateItems(filtered, state.orderPage || 1, ORDERS_PER_PAGE);
+    state.orderPage = paged.page;
+    const visibleOrders = paged.items;
+    const selected =
+        visibleOrders.find((o) => o.id === state.selectedOrderId) ||
+        filtered.find((o) => o.id === state.selectedOrderId) ||
+        visibleOrders[0] ||
+        null;
     if (selected && state.selectedOrderId !== selected.id) {
         state.selectedOrderId = selected.id;
     }
@@ -481,14 +488,13 @@ function renderOrdersSplitContent(state) {
     }
 
     const liveBrazilRate = resolveLiveBrazilRate(state);
-    const remainingCount = Math.max(0, filtered.length - visibleOrders.length);
 
     return `
       <div class="grid-split">
         <div style="display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--text-muted);padding:0 2px;">
-            <span class="mono">Showing ${fmtNum(visibleOrders.length)} of ${fmtNum(filtered.length)} matching orders</span>
-            <span class="mono">Total loaded: ${fmtNum((state.orders || []).length)}</span>
+            <span class="mono">Showing ${fmtNum(paged.startIdx + 1)}&ndash;${fmtNum(paged.endIdx)} of ${fmtNum(filtered.length)} matching orders</span>
+            <span class="mono">Page ${paged.page}/${paged.totalPages} &middot; Total: ${fmtNum((state.orders || []).length)}</span>
           </div>
           ${visibleOrders
               .map((o) => {
@@ -539,18 +545,15 @@ function renderOrdersSplitContent(state) {
                   `;
               })
               .join("")}
-          ${
-              remainingCount > 0
-                  ? `<div style="display:flex;justify-content:center;gap:8px;padding:6px 0;">
-                       <button type="button" data-orders-more="50" class="btn btn-sm btn-secondary btn-pill">
-                         Load More (+${Math.min(50, remainingCount)})
-                       </button>
-                       <button type="button" data-orders-more="ALL" class="btn btn-sm btn-ghost btn-pill">
-                         Show All (${fmtNum(filtered.length)})
-                       </button>
-                     </div>`
-                  : ""
-          }
+          ${renderPaginationBar({
+              page: paged.page,
+              totalPages: paged.totalPages,
+              total: paged.total,
+              pageSize: ORDERS_PER_PAGE,
+              action: "orders-page",
+              label: "orders",
+              hideIfSingle: true,
+          })}
         </div>
 
         <div id="orders-desktop-inspector" class="surface desktop-only" style="padding:18px;flex-direction:column;gap:14px;position:sticky;top:82px;">
@@ -686,25 +689,25 @@ export function renderOrdersView(ctx) {
         </div>
 
         <div class="grid-4">
-          <div class="surface" style="padding:14px 16px;">
+          <div class="surface kpi-card">
             <div style="font-size:12px;color:var(--text-muted);">Success Rate</div>
-            <div class="mono" style="font-size:19px;font-weight:900;color:var(--success);margin-top:3px;">${successRate}%</div>
-            <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtNum(successOrders.length)} fulfilled</div>
+            <div class="mono kpi-val" style="color:var(--success);">${successRate}%</div>
+            <div class="mono kpi-sub">${fmtNum(successOrders.length)} fulfilled</div>
           </div>
-          <div class="surface" style="padding:14px 16px;">
+          <div class="surface kpi-card">
             <div style="font-size:12px;color:var(--text-muted);">Needs Action</div>
-            <div class="mono" style="font-size:19px;font-weight:900;color:${actionCount > 0 ? "var(--warning)" : "var(--success)"};margin-top:3px;">${fmtNum(actionCount)}</div>
-            <div style="font-size:11px;color:var(--text-muted);">${actionCount > 0 ? "Failed / Pending / Refund" : "Queue healthy"}</div>
+            <div class="mono kpi-val" style="color:${actionCount > 0 ? "var(--warning)" : "var(--success)"};">${fmtNum(actionCount)}</div>
+            <div class="kpi-sub">${actionCount > 0 ? "Failed / Pending / Refund" : "Queue healthy"}</div>
           </div>
-          <div class="surface" style="padding:14px 16px;">
+          <div class="surface kpi-card">
             <div style="font-size:12px;color:var(--text-muted);">Avg Order Value</div>
-            <div class="mono" style="font-size:19px;font-weight:900;margin-top:3px;">${fmtRp(avgOrderValue)}</div>
-            <div style="font-size:11px;color:var(--text-muted);">Across completed orders</div>
+            <div class="mono kpi-val">${fmtRp(avgOrderValue)}</div>
+            <div class="kpi-sub">Across completed orders</div>
           </div>
-          <div class="surface" style="padding:14px 16px;">
+          <div class="surface kpi-card">
             <div style="font-size:12px;color:var(--text-muted);">Gifted Orders</div>
-            <div class="mono" style="font-size:19px;font-weight:900;color:var(--purple);margin-top:3px;">${fmtNum(giftedCount)}</div>
-            <div class="mono" style="font-size:11px;color:var(--text-muted);">Of ${fmtNum(allOrders.length)} loaded</div>
+            <div class="mono kpi-val" style="color:var(--purple);">${fmtNum(giftedCount)}</div>
+            <div class="mono kpi-sub">Of ${fmtNum(allOrders.length)} loaded</div>
           </div>
         </div>
 
@@ -1051,7 +1054,7 @@ export function bindOrdersView(rootEl, ctx) {
     const cleanupSelects = wireCustomSelects(viewRoot, (action, val) => {
         if (action === "set-order-sort") {
             ctx.state.orderSort = val;
-            ctx.state.orderVisibleCount = DEFAULT_VISIBLE_ORDERS;
+            ctx.state.orderPage = 1;
             refreshResultsOnly();
         }
     });
@@ -1074,7 +1077,7 @@ export function bindOrdersView(rootEl, ctx) {
     viewRoot.querySelectorAll("[data-pill-action='order-filter']").forEach((btn) => {
         btn.addEventListener("click", () => {
             ctx.state.orderFilter = btn.getAttribute("data-pill-val");
-            ctx.state.orderVisibleCount = DEFAULT_VISIBLE_ORDERS;
+            ctx.state.orderPage = 1;
             ctx.render();
         });
     });
@@ -1082,21 +1085,19 @@ export function bindOrdersView(rootEl, ctx) {
     const searchInput = viewRoot.querySelector("#order-search-input");
     searchInput?.addEventListener("input", (e) => {
         ctx.state.orderSearch = e.target.value;
-        ctx.state.orderVisibleCount = DEFAULT_VISIBLE_ORDERS;
+        ctx.state.orderPage = 1;
         refreshResultsOnly();
     });
 
     const handleResultsClick = (e) => {
-        const moreBtn = e.target.closest("[data-orders-more]");
-        if (moreBtn) {
-            const step = moreBtn.getAttribute("data-orders-more");
-            if (step === "ALL") {
-                ctx.state.orderVisibleCount = Math.max(DEFAULT_VISIBLE_ORDERS, (ctx.state.orders || []).length);
-            } else {
-                const cur = Math.max(DEFAULT_VISIBLE_ORDERS, Number(ctx.state.orderVisibleCount) || DEFAULT_VISIBLE_ORDERS);
-                ctx.state.orderVisibleCount = cur + (Number(step) || 50);
+        const pageBtn = e.target.closest("[data-page-action='orders-page']");
+        if (pageBtn && !pageBtn.disabled) {
+            const nextPage = Math.max(1, Number(pageBtn.getAttribute("data-page")) || 1);
+            if (nextPage !== (ctx.state.orderPage || 1)) {
+                ctx.state.orderPage = nextPage;
+                refreshResultsOnly();
+                resultsEl?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
             }
-            refreshResultsOnly();
             return;
         }
 

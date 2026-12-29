@@ -244,9 +244,30 @@ describe("Home Business Overview view (src/app/views/home.js)", () => {
         expect(html).toContain("Completed Sales");
         expect(html).toContain("4.733.410");
         expect(html).toContain("Top Selling Products");
+        expect(html).toContain('id="btn-home-all-products"');
+        expect(html).toContain('data-home-product="Hive+ Rank"');
         expect(html).toContain("Recent Orders");
         expect(html).toContain("Top Repeat Buyers");
+        expect(html).toContain('id="btn-home-all-buyers"');
+        expect(html).toContain("kpi-card");
         expect(html).toContain("ORD-ACT1");
+
+        // Shared 10-per-page pagination helpers
+        const { paginateItems, renderPaginationBar } = await import("../src/app/components.js");
+        const paged = paginateItems(Array.from({ length: 34 }, (_, i) => i + 1), 2, 10);
+        expect(paged.items).toEqual([11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+        expect(paged.totalPages).toBe(4);
+        const barHtml = renderPaginationBar({
+            page: paged.page,
+            totalPages: paged.totalPages,
+            total: paged.total,
+            pageSize: 10,
+            action: "test-page",
+            label: "items",
+        });
+        expect(barHtml).toContain("Showing 11&ndash;20 of 34 items");
+        expect(barHtml).toContain('data-page-action="test-page"');
+        expect(renderPaginationBar({ page: 1, totalPages: 1, total: 5, hideIfSingle: true })).toBe("");
 
         // Sales Performance switcher & SVG chart
         expect(html).toContain('data-set-range="day"');

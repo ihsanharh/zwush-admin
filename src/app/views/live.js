@@ -7,6 +7,8 @@ import {
     fmtRp,
     ICONS,
     openModal,
+    paginateItems,
+    renderPaginationBar,
     showToast,
     statusBadge,
 } from "../components.js";
@@ -384,8 +386,11 @@ function renderLiveNowPanel(state, p) {
         { key: "DESKTOP", label: `Desktop (${p.byDevice?.desktop || 0})` },
     ];
 
+    const nowPaged = paginateItems(filteredVisitors, state.liveNowPage || 1, 10);
+    state.liveNowPage = nowPaged.page;
+
     const listHtml =
-        filteredVisitors.length === 0
+        nowPaged.total === 0
             ? `
               <div class="surface" style="padding:36px 20px;text-align:center;">
                 <div style="font-size:14px;font-weight:800;margin-bottom:6px;">
@@ -402,7 +407,7 @@ function renderLiveNowPanel(state, p) {
             `
             : `
               <div style="display:grid;gap:10px;">
-                ${filteredVisitors
+                ${nowPaged.items
                     .map((v) => {
                         const info = describeVisitorActivity(v);
                         const shortId = String(v.sessionId || "").slice(-6).toUpperCase();
@@ -447,6 +452,15 @@ function renderLiveNowPanel(state, p) {
                         `;
                     })
                     .join("")}
+                ${renderPaginationBar({
+                    page: nowPaged.page,
+                    totalPages: nowPaged.totalPages,
+                    total: nowPaged.total,
+                    pageSize: 10,
+                    action: "live-now-page",
+                    label: "active visitors",
+                    hideIfSingle: true,
+                })}
               </div>
             `;
 
@@ -567,8 +581,11 @@ function renderTrafficStatsPanel(state) {
               </div>
             `;
 
+    const freqPaged = paginateItems(stats.frequentList || [], state.liveFrequentPage || 1, 10);
+    state.liveFrequentPage = freqPaged.page;
+
     const frequentHtml =
-        stats.frequentList.length === 0
+        freqPaged.total === 0
             ? `
               <div style="padding:22px 12px;text-align:center;color:var(--text-secondary);font-size:12.5px;line-height:1.5;">
                 No returning visitors recorded in this period yet. A visitor is marked <strong>Returning (2+)</strong> when the same browser comes back after 5+ minutes, and <strong>Frequent (3+)</strong> after 3 or more separate visits.
@@ -576,7 +593,7 @@ function renderTrafficStatsPanel(state) {
             `
             : `
               <div style="display:grid;gap:8px;">
-                ${stats.frequentList
+                ${freqPaged.items
                     .map((v) => {
                         const shortVid = String(v.visitorId || "").slice(-6).toUpperCase();
                         const label = v.gamertag ? v.gamertag : `Guest #${shortVid}`;
@@ -614,6 +631,15 @@ function renderTrafficStatsPanel(state) {
                         `;
                     })
                     .join("")}
+                ${renderPaginationBar({
+                    page: freqPaged.page,
+                    totalPages: freqPaged.totalPages,
+                    total: freqPaged.total,
+                    pageSize: 10,
+                    action: "live-frequent-page",
+                    label: "visitors",
+                    hideIfSingle: true,
+                })}
               </div>
             `;
 
@@ -749,8 +775,11 @@ function renderLastSeenPanel(state) {
         { key: "guests", label: `Web Guests 24h (${fmtNum(info.guest24hCount)})` },
     ];
 
+    const profPaged = paginateItems(info.profiles || [], state.visitorProfilePage || 1, 10);
+    state.visitorProfilePage = profPaged.page;
+
     const listHtml =
-        info.profiles.length === 0
+        profPaged.total === 0
             ? `
               <div class="surface" style="padding:32px 20px;text-align:center;">
                 <div style="font-size:14px;font-weight:800;margin-bottom:6px;">No visitor profiles found</div>
@@ -761,7 +790,7 @@ function renderLastSeenPanel(state) {
             `
             : `
               <div style="display:grid;gap:10px;">
-                ${info.profiles
+                ${profPaged.items
                     .map((prof) => {
                         const shortId = String(prof.visitorIds?.[0] || prof.profileKey || "").slice(-6).toUpperCase();
                         const title = prof.gamertag ? prof.gamertag : `Guest #${shortId}`;
@@ -831,6 +860,15 @@ function renderLastSeenPanel(state) {
                         `;
                     })
                     .join("")}
+                ${renderPaginationBar({
+                    page: profPaged.page,
+                    totalPages: profPaged.totalPages,
+                    total: profPaged.total,
+                    pageSize: 10,
+                    action: "live-profiles-page",
+                    label: "profiles",
+                    hideIfSingle: true,
+                })}
               </div>
             `;
 
@@ -996,6 +1034,27 @@ export function bindLiveView(root, ctx) {
     let searchDebounce = null;
 
     const onClick = async (e) => {
+        const pageBtn = e.target.closest("[data-page-action]");
+        if (pageBtn && !pageBtn.disabled) {
+            const act = pageBtn.getAttribute("data-page-action");
+            const nextPage = Math.max(1, Number(pageBtn.getAttribute("data-page")) || 1);
+            if (act === "live-now-page") {
+                state.liveNowPage = nextPage;
+                render();
+                return;
+            }
+            if (act === "live-frequent-page") {
+                state.liveFrequentPage = nextPage;
+                render();
+                return;
+            }
+            if (act === "live-profiles-page") {
+                state.visitorProfilePage = nextPage;
+                render();
+                return;
+            }
+        }
+
         const openProfileBtn = e.target.closest("[data-open-profile]");
         if (openProfileBtn) {
             const key = openProfileBtn.getAttribute("data-open-profile");
@@ -1009,6 +1068,7 @@ export function bindLiveView(root, ctx) {
             const next = raw === "stats" ? "stats" : raw === "profiles" ? "profiles" : "live";
             if (state.liveSubTab !== next) {
                 state.liveSubTab = next;
+                ctx.pushHistoryState?.();
                 render();
                 if (next === "stats") {
                     await loadVisitorStats(ctx);
@@ -1027,6 +1087,7 @@ export function bindLiveView(root, ctx) {
             const nextRange = rangeBtn.getAttribute("data-stats-range") || "24h";
             if (state.visitorStatsRange !== nextRange || !state.visitorStats) {
                 state.visitorStatsRange = nextRange;
+                state.liveFrequentPage = 1;
                 render();
                 await loadVisitorStats(ctx, nextRange);
                 if (state.authenticated && state.activeTab === "live") render();
@@ -1039,6 +1100,7 @@ export function bindLiveView(root, ctx) {
             const nextFilter = profFilterBtn.getAttribute("data-profile-filter") || "all";
             if (state.visitorProfileFilter !== nextFilter) {
                 state.visitorProfileFilter = nextFilter;
+                state.visitorProfilePage = 1;
                 render();
                 await loadVisitorProfiles(ctx);
                 if (state.authenticated && state.activeTab === "live") render();
@@ -1049,6 +1111,7 @@ export function bindLiveView(root, ctx) {
         const filterBtn = e.target.closest("[data-live-filter]");
         if (filterBtn) {
             state.liveFilter = filterBtn.getAttribute("data-live-filter") || "ALL";
+            state.liveNowPage = 1;
             render();
             return;
         }
@@ -1080,6 +1143,7 @@ export function bindLiveView(root, ctx) {
     const onInput = (e) => {
         if (e.target && e.target.id === "last-seen-search") {
             state.visitorProfileSearch = e.target.value || "";
+            state.visitorProfilePage = 1;
             if (searchDebounce) clearTimeout(searchDebounce);
             searchDebounce = setTimeout(async () => {
                 await loadVisitorProfiles(ctx);

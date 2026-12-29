@@ -9,13 +9,16 @@ import {
     ICONS,
     openConfirmModal,
     openModal,
+    paginateItems,
     renderCustomSelect,
     renderCustomSwitch,
+    renderPaginationBar,
     renderPillGroup,
     showToast,
     statusBadge,
     toLocalDateTimeInputValue,
     wireCustomSelects,
+    wirePagination,
     wirePillGroup,
 } from "../components.js";
 import { getTheme, setTheme } from "../theme.js";
@@ -355,6 +358,8 @@ function renderAccountsCard(state) {
     const visibleAccounts = state.accounts.filter((a) =>
         showArchived ? true : a.status !== "RETIRED" && a.status !== "BANNED"
     );
+    const accPaged = paginateItems(visibleAccounts, state.accountsPage || 1, 10);
+    state.accountsPage = accPaged.page;
     const totalTokens = state.accountsSummary?.totalTokens ?? 0;
     const archivedCount = state.accountsSummary?.archivedCount ?? 0;
 
@@ -382,12 +387,12 @@ function renderAccountsCard(state) {
         </div>
 
         ${
-            visibleAccounts.length === 0
+            accPaged.total === 0
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">
                      No gift accounts match this filter. Click <strong>+ Add MS Account</strong> to link one via Microsoft Device Code.
                    </div>`
                 : `<div style="display:flex;flex-direction:column;gap:8px;">
-                    ${visibleAccounts
+                    ${accPaged.items
                         .map((a) => {
                             const isArchived = a.status === "RETIRED" || a.status === "BANNED";
                             return `
@@ -424,7 +429,16 @@ function renderAccountsCard(state) {
                             `;
                         })
                         .join("")}
-                   </div>`
+                   </div>
+                   ${renderPaginationBar({
+                       page: accPaged.page,
+                       totalPages: accPaged.totalPages,
+                       total: accPaged.total,
+                       pageSize: 10,
+                       action: "accounts-page",
+                       label: "accounts",
+                       hideIfSingle: true,
+                   })}`
         }
       </div>
     `;
@@ -492,21 +506,23 @@ function renderStoreControlsCard(state) {
 }
 
 function renderVouchersCard(state) {
+    const vPaged = paginateItems(state.vouchers || [], state.vouchersPage || 1, 10);
+    state.vouchersPage = vPaged.page;
     return `
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h3 style="margin:0;font-size:15px;font-weight:800;">Promo Vouchers</h3>
-            <div style="font-size:12px;color:var(--text-muted);">${state.vouchers.length} configured voucher(s)</div>
+            <div style="font-size:12px;color:var(--text-muted);">${vPaged.total} configured voucher(s)</div>
           </div>
           <button type="button" id="btn-new-voucher" class="btn btn-sm btn-primary">+ New Voucher</button>
         </div>
 
         ${
-            state.vouchers.length === 0
+            vPaged.total === 0
                 ? `<div class="recessed" style="padding:14px;font-size:12.5px;color:var(--text-muted);">No vouchers created yet.</div>`
                 : `<div style="display:flex;flex-direction:column;gap:8px;">
-                    ${state.vouchers
+                    ${vPaged.items
                         .map((v) => {
                             const valLabel =
                                 v.discountType === "PERCENT" ? `${v.discountValue}%` : fmtRp(v.discountValue);
@@ -541,7 +557,16 @@ function renderVouchersCard(state) {
                             `;
                         })
                         .join("")}
-                   </div>`
+                   </div>
+                   ${renderPaginationBar({
+                       page: vPaged.page,
+                       totalPages: vPaged.totalPages,
+                       total: vPaged.total,
+                       pageSize: 10,
+                       action: "vouchers-page",
+                       label: "vouchers",
+                       hideIfSingle: true,
+                   })}`
         }
       </div>
     `;
@@ -1089,7 +1114,9 @@ function renderHiveCatalogArchiveCard(state) {
         return true;
     });
 
-    const visible = filtered.slice(0, limit);
+    const paged = paginateItems(filtered, state.hiveCatalogPage || 1, 10);
+    state.hiveCatalogPage = paged.page;
+    const visible = paged.items;
     const filterOpts = [
         { value: "ALL", label: `All (${summary.total})` },
         { value: "AVAILABLE", label: `Live (${summary.active})` },
@@ -1108,7 +1135,7 @@ function renderHiveCatalogArchiveCard(state) {
               Removed Hive items stay archived as <strong>EXPIRED</strong> (hidden on storefront, kept for documentation). Customize images, names, or status safely across syncs.
             </div>
           </div>
-          <span class="badge badge-muted mono">${filtered.length} shown</span>
+          <span class="badge badge-muted mono">${filtered.length} matching</span>
         </div>
 
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -1181,15 +1208,16 @@ function renderHiveCatalogArchiveCard(state) {
                             `;
                         })
                         .join("")}
-                   </div>`
-        }
-
-        ${
-            filtered.length > visible.length
-                ? `<button type="button" id="btn-hive-catalog-more" class="btn btn-sm btn-secondary">
-                     Show more (${filtered.length - visible.length} remaining)
-                   </button>`
-                : ""
+                   </div>
+                   ${renderPaginationBar({
+                       page: paged.page,
+                       totalPages: paged.totalPages,
+                       total: paged.total,
+                       pageSize: 10,
+                       action: "hive-cat-page",
+                       label: "items",
+                       hideIfSingle: true,
+                   })}`
         }
       </div>
     `;
@@ -2161,6 +2189,7 @@ export function bindStoreView(rootEl, ctx) {
             const next = btn.getAttribute("data-store-subtab") || "catalog";
             if (next === (ctx.state.storeSubTab || "catalog")) return;
             ctx.state.storeSubTab = next;
+            ctx.pushHistoryState?.();
             ctx.render();
         });
     });
@@ -2628,7 +2657,7 @@ export function bindStoreView(rootEl, ctx) {
     // Hive Catalog Archive & Item Customizer
     wirePillGroup(viewRoot, "hive-cat-filter", (val) => {
         ctx.state.hiveCatalogFilter = val || "ALL";
-        ctx.state.hiveCatalogLimit = 24;
+        ctx.state.hiveCatalogPage = 1;
         ctx.render();
     });
 
@@ -2636,7 +2665,7 @@ export function bindStoreView(rootEl, ctx) {
         const selStart = e.target.selectionStart;
         const selEnd = e.target.selectionEnd;
         ctx.state.hiveCatalogSearch = e.target.value;
-        ctx.state.hiveCatalogLimit = 24;
+        ctx.state.hiveCatalogPage = 1;
         ctx.render();
         const nextInput = rootEl.querySelector("#input-hive-catalog-search");
         if (nextInput) {
@@ -2647,8 +2676,18 @@ export function bindStoreView(rootEl, ctx) {
         }
     });
 
-    viewRoot.querySelector("#btn-hive-catalog-more")?.addEventListener("click", () => {
-        ctx.state.hiveCatalogLimit = (Number(ctx.state.hiveCatalogLimit) || 24) + 36;
+    wirePagination(viewRoot, "hive-cat-page", (nextPage) => {
+        ctx.state.hiveCatalogPage = nextPage;
+        ctx.render();
+    });
+
+    wirePagination(viewRoot, "vouchers-page", (nextPage) => {
+        ctx.state.vouchersPage = nextPage;
+        ctx.render();
+    });
+
+    wirePagination(viewRoot, "accounts-page", (nextPage) => {
+        ctx.state.accountsPage = nextPage;
         ctx.render();
     });
 
