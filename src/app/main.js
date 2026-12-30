@@ -107,6 +107,7 @@ const state = {
         seasonalItems: [],
         updatedAt: null,
     },
+    hiveEventSaleDirty: false,
     hiveSaleSearch: "",
     hiveSeasonalSearch: "",
     catalogItems: [],
@@ -309,7 +310,11 @@ async function refreshDashboardData({ quiet = false } = {}) {
             const modalOpen =
                 typeof document !== "undefined" &&
                 document.getElementById("modal-root")?.classList.contains("is-open");
-            if (state.authenticated && !(quiet && (isEditingInput || modalOpen))) {
+            const isEditingEventDraft =
+                state.activeTab === "store" &&
+                (state.storeSubTab || "catalog") === "promos" &&
+                Boolean(state.hiveEventSaleDirty);
+            if (state.authenticated && !(quiet && (isEditingInput || modalOpen || isEditingEventDraft))) {
                 render();
             }
         } catch (err) {

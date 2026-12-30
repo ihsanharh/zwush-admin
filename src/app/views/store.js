@@ -348,7 +348,7 @@ export async function loadStoreData(ctx) {
     } else {
         state.adminHiveError = hiveAdminRes.reason?.message || "Failed loading Hive catalog";
     }
-    if (hiveSaleRes.status === "fulfilled" && hiveSaleRes.value?.hiveSale) {
+    if (hiveSaleRes.status === "fulfilled" && hiveSaleRes.value?.hiveSale && !state.hiveEventSaleDirty) {
         state.hiveEventSale = hiveSaleRes.value.hiveSale;
     }
 }
@@ -1768,7 +1768,15 @@ function renderHiveEventSaleCard(state) {
           <span style="font-size:11.5px;color:var(--text-muted);">
             Banner yang mengarah ke Etalase Promo atau item di atas otomatis menampilkan countdown di zwush.store.
           </span>
-          <button type="button" id="btn-save-hive-sale" class="btn btn-sm btn-primary">Simpan Event &amp; Seasonal</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${
+                state.hiveEventSaleDirty
+                    ? `<span class="badge badge-warning" style="font-size:10.5px;">Belum disimpan</span>
+                       <button type="button" id="btn-discard-hive-sale" class="btn btn-sm btn-ghost">Batal</button>`
+                    : ""
+            }
+            <button type="button" id="btn-save-hive-sale" class="btn btn-sm btn-primary">Simpan Event &amp; Seasonal</button>
+          </div>
         </div>
       </div>
     `;
@@ -3064,6 +3072,14 @@ export function bindStoreView(rootEl, ctx) {
     });
 
     // The Hive Event Sale & Seasonal Items
+    const findElByAttr = (attr, value) => {
+        const list = viewRoot.querySelectorAll(`[${attr}]`);
+        for (const el of list) {
+            if (el.getAttribute(attr) === value) return el;
+        }
+        return null;
+    };
+
     const ensureHiveSaleDraft = () => {
         if (!ctx.state.hiveEventSale) {
             ctx.state.hiveEventSale = {
@@ -3093,7 +3109,11 @@ export function bindStoreView(rootEl, ctx) {
         return ctx.state.hiveEventSale;
     };
 
-    const syncEventSaleEndFromInputs = () => {
+    const markHiveSaleDirty = () => {
+        ctx.state.hiveEventSaleDirty = true;
+    };
+
+    const syncEventSaleEndFromInputs = (markDirty = false) => {
         const draft = ensureHiveSaleDraft();
         const dateEl = viewRoot.querySelector("#input-hive-sale-end-date");
         const timeEl = viewRoot.querySelector("#input-hive-sale-end-time");
@@ -3105,6 +3125,7 @@ export function bindStoreView(rootEl, ctx) {
             timeEl.value = timeVal;
         }
         draft.endsAt = utcPartsToIso(dateVal, timeVal);
+        if (markDirty) markHiveSaleDirty();
         if (previewEl) {
             previewEl.textContent = formatUtcWibPreview(draft.endsAt);
         }
@@ -3113,35 +3134,43 @@ export function bindStoreView(rootEl, ctx) {
     viewRoot.querySelector("#switch-hive-sale-enabled")?.addEventListener("click", () => {
         const draft = ensureHiveSaleDraft();
         draft.enabled = !draft.enabled;
+        markHiveSaleDirty();
         ctx.render();
     });
 
     viewRoot.querySelector("#switch-hive-sale-showcase")?.addEventListener("click", () => {
         const draft = ensureHiveSaleDraft();
         draft.showShowcase = !(draft.showShowcase !== false);
+        markHiveSaleDirty();
         ctx.render();
     });
 
     viewRoot.querySelector("#input-hive-sale-name")?.addEventListener("input", (e) => {
         ensureHiveSaleDraft().eventName = e.target.value;
+        markHiveSaleDirty();
     });
 
     viewRoot.querySelector("#input-hive-sale-subtitle")?.addEventListener("input", (e) => {
         ensureHiveSaleDraft().showcaseSubtitle = e.target.value;
+        markHiveSaleDirty();
     });
 
     viewRoot.querySelector("#btn-hive-sale-reset-subtitle")?.addEventListener("click", () => {
         ensureHiveSaleDraft().showcaseSubtitle = "";
+        markHiveSaleDirty();
         ctx.render();
     });
 
     viewRoot.querySelector("#input-hive-sale-pct")?.addEventListener("input", (e) => {
         const val = Math.max(0, Math.min(80, Math.round(Number(e.target.value) || 0)));
         ensureHiveSaleDraft().discountPercent = val;
+        markHiveSaleDirty();
     });
 
-    viewRoot.querySelector("#input-hive-sale-end-date")?.addEventListener("change", syncEventSaleEndFromInputs);
-    viewRoot.querySelector("#input-hive-sale-end-time")?.addEventListener("change", syncEventSaleEndFromInputs);
+    for (const evt of ["input", "change"]) {
+        viewRoot.querySelector("#input-hive-sale-end-date")?.addEventListener(evt, () => syncEventSaleEndFromInputs(true));
+        viewRoot.querySelector("#input-hive-sale-end-time")?.addEventListener(evt, () => syncEventSaleEndFromInputs(true));
+    }
 
     viewRoot.querySelector("#btn-hive-sale-end-utc2359")?.addEventListener("click", () => {
         const draft = ensureHiveSaleDraft();
@@ -3151,6 +3180,7 @@ export function bindStoreView(rootEl, ctx) {
         } else {
             draft.endsAt = addDaysUtcEndIso(1);
         }
+        markHiveSaleDirty();
         ctx.render();
     });
 
@@ -3158,18 +3188,21 @@ export function bindStoreView(rootEl, ctx) {
         btn.addEventListener("click", () => {
             const days = Number(btn.getAttribute("data-hive-sale-end-days")) || 7;
             ensureHiveSaleDraft().endsAt = addDaysUtcEndIso(days);
+            markHiveSaleDirty();
             ctx.render();
         });
     });
 
     viewRoot.querySelector("#btn-hive-sale-end-clear")?.addEventListener("click", () => {
         ensureHiveSaleDraft().endsAt = null;
+        markHiveSaleDirty();
         ctx.render();
     });
 
     viewRoot.querySelectorAll("[data-hive-sale-preset-name]").forEach((btn) => {
         btn.addEventListener("click", () => {
             ensureHiveSaleDraft().eventName = btn.getAttribute("data-hive-sale-preset-name") || "Hive Event Sale";
+            markHiveSaleDirty();
             ctx.render();
         });
     });
@@ -3177,6 +3210,7 @@ export function bindStoreView(rootEl, ctx) {
     viewRoot.querySelectorAll("[data-hive-sale-preset-pct]").forEach((btn) => {
         btn.addEventListener("click", () => {
             ensureHiveSaleDraft().discountPercent = Number(btn.getAttribute("data-hive-sale-preset-pct")) || 33;
+            markHiveSaleDirty();
             ctx.render();
         });
     });
@@ -3206,6 +3240,7 @@ export function bindStoreView(rootEl, ctx) {
             } else {
                 delete draft.itemDisplayPrices[name];
             }
+            markHiveSaleDirty();
         });
     });
 
@@ -3227,6 +3262,7 @@ export function bindStoreView(rootEl, ctx) {
             }
         }
         draft.itemNames = merged;
+        markHiveSaleDirty();
         ctx.render();
     });
 
@@ -3234,6 +3270,7 @@ export function bindStoreView(rootEl, ctx) {
         const draft = ensureHiveSaleDraft();
         draft.itemNames = [];
         draft.itemDisplayPrices = {};
+        markHiveSaleDirty();
         ctx.render();
     });
 
@@ -3251,6 +3288,7 @@ export function bindStoreView(rootEl, ctx) {
                 list.push(name);
             }
             draft.itemNames = list;
+            markHiveSaleDirty();
             ctx.render();
         });
     });
@@ -3259,14 +3297,13 @@ export function bindStoreView(rootEl, ctx) {
     const findSeasonalEntry = (draft, name) =>
         (draft.seasonalItems || []).find((s) => String(s?.itemName || "").toLowerCase() === String(name).toLowerCase());
 
-    const syncSeasonalEndForItem = (name) => {
+    const syncSeasonalEndForItem = (name, markDirty = false) => {
         const draft = ensureHiveSaleDraft();
         const entry = findSeasonalEntry(draft, name);
         if (!entry) return;
-        const safeSel = CSS.escape ? CSS.escape(name) : name.replace(/"/g, '\\"');
-        const dateEl = viewRoot.querySelector(`[data-seasonal-end-date="${safeSel}"]`);
-        const timeEl = viewRoot.querySelector(`[data-seasonal-end-time="${safeSel}"]`);
-        const previewEl = viewRoot.querySelector(`[data-seasonal-preview="${safeSel}"]`);
+        const dateEl = findElByAttr("data-seasonal-end-date", name);
+        const timeEl = findElByAttr("data-seasonal-end-time", name);
+        const previewEl = findElByAttr("data-seasonal-preview", name);
         const dateVal = String(dateEl?.value || "").trim();
         let timeVal = String(timeEl?.value || "").trim();
         if (dateVal && !timeVal && timeEl) {
@@ -3274,6 +3311,7 @@ export function bindStoreView(rootEl, ctx) {
             timeEl.value = timeVal;
         }
         entry.endsAt = utcPartsToIso(dateVal, timeVal);
+        if (markDirty) markHiveSaleDirty();
         if (previewEl) {
             previewEl.textContent = formatUtcWibPreview(entry.endsAt);
         }
@@ -3295,6 +3333,7 @@ export function bindStoreView(rootEl, ctx) {
 
     viewRoot.querySelector("#btn-hive-seasonal-clear")?.addEventListener("click", () => {
         ensureHiveSaleDraft().seasonalItems = [];
+        markHiveSaleDirty();
         ctx.render();
     });
 
@@ -3315,6 +3354,7 @@ export function bindStoreView(rootEl, ctx) {
                 });
             }
             draft.seasonalItems = list;
+            markHiveSaleDirty();
             ctx.render();
         });
     });
@@ -3323,7 +3363,10 @@ export function bindStoreView(rootEl, ctx) {
         inp.addEventListener("input", (e) => {
             const name = inp.getAttribute("data-seasonal-label") || "";
             const entry = findSeasonalEntry(ensureHiveSaleDraft(), name);
-            if (entry) entry.label = e.target.value;
+            if (entry) {
+                entry.label = e.target.value;
+                markHiveSaleDirty();
+            }
         });
     });
 
@@ -3334,21 +3377,26 @@ export function bindStoreView(rootEl, ctx) {
             const entry = findSeasonalEntry(ensureHiveSaleDraft(), name);
             if (entry) {
                 entry.label = lbl;
+                markHiveSaleDirty();
                 ctx.render();
             }
         });
     });
 
     viewRoot.querySelectorAll("[data-seasonal-end-date]").forEach((inp) => {
-        inp.addEventListener("change", () => {
-            syncSeasonalEndForItem(inp.getAttribute("data-seasonal-end-date") || "");
-        });
+        for (const evt of ["input", "change"]) {
+            inp.addEventListener(evt, () => {
+                syncSeasonalEndForItem(inp.getAttribute("data-seasonal-end-date") || "", true);
+            });
+        }
     });
 
     viewRoot.querySelectorAll("[data-seasonal-end-time]").forEach((inp) => {
-        inp.addEventListener("change", () => {
-            syncSeasonalEndForItem(inp.getAttribute("data-seasonal-end-time") || "");
-        });
+        for (const evt of ["input", "change"]) {
+            inp.addEventListener(evt, () => {
+                syncSeasonalEndForItem(inp.getAttribute("data-seasonal-end-time") || "", true);
+            });
+        }
     });
 
     viewRoot.querySelectorAll("[data-seasonal-utc2359]").forEach((btn) => {
@@ -3357,9 +3405,9 @@ export function bindStoreView(rootEl, ctx) {
             const draft = ensureHiveSaleDraft();
             const entry = findSeasonalEntry(draft, name);
             if (!entry) return;
-            const safeSel = CSS.escape ? CSS.escape(name) : name.replace(/"/g, '\\"');
-            const curDate = String(viewRoot.querySelector(`[data-seasonal-end-date="${safeSel}"]`)?.value || "").trim();
+            const curDate = String(findElByAttr("data-seasonal-end-date", name)?.value || "").trim();
             entry.endsAt = curDate ? utcPartsToIso(curDate, "23:59") : addDaysUtcEndIso(1);
+            markHiveSaleDirty();
             ctx.render();
         });
     });
@@ -3371,6 +3419,7 @@ export function bindStoreView(rootEl, ctx) {
             const entry = findSeasonalEntry(draft, name);
             if (entry && draft.endsAt) {
                 entry.endsAt = draft.endsAt;
+                markHiveSaleDirty();
                 ctx.render();
             }
         });
@@ -3382,15 +3431,23 @@ export function bindStoreView(rootEl, ctx) {
             const entry = findSeasonalEntry(ensureHiveSaleDraft(), name);
             if (entry) {
                 entry.endsAt = null;
+                markHiveSaleDirty();
                 ctx.render();
             }
         });
     });
 
+    viewRoot.querySelector("#btn-discard-hive-sale")?.addEventListener("click", async () => {
+        ctx.state.hiveEventSaleDirty = false;
+        await loadStoreData(ctx);
+        ctx.render();
+        showToast("Perubahan dibatalkan", "info");
+    });
+
     viewRoot.querySelector("#btn-save-hive-sale")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget;
         const draft = ensureHiveSaleDraft();
-        syncEventSaleEndFromInputs();
+        syncEventSaleEndFromInputs(false);
         const eventName = (viewRoot.querySelector("#input-hive-sale-name")?.value || draft.eventName || "Hive Event Sale").trim();
         const showcaseSubtitle = String(viewRoot.querySelector("#input-hive-sale-subtitle")?.value ?? draft.showcaseSubtitle ?? "")
             .trim()
@@ -3411,10 +3468,9 @@ export function bindStoreView(rootEl, ctx) {
             .map((entry) => {
                 const nm = String(entry?.itemName || "").trim();
                 if (!nm) return null;
-                const safeSel = CSS.escape ? CSS.escape(nm) : nm.replace(/"/g, '\\"');
-                const labelInp = viewRoot.querySelector(`[data-seasonal-label="${safeSel}"]`);
-                const dateInp = viewRoot.querySelector(`[data-seasonal-end-date="${safeSel}"]`);
-                const timeInp = viewRoot.querySelector(`[data-seasonal-end-time="${safeSel}"]`);
+                const labelInp = findElByAttr("data-seasonal-label", nm);
+                const dateInp = findElByAttr("data-seasonal-end-date", nm);
+                const timeInp = findElByAttr("data-seasonal-end-time", nm);
                 const lbl = String(labelInp?.value ?? entry.label ?? "Seasonal").trim().slice(0, 40) || "Seasonal";
                 const endsAt = dateInp
                     ? utcPartsToIso(dateInp.value, timeInp?.value || "23:59")
@@ -3435,6 +3491,7 @@ export function bindStoreView(rootEl, ctx) {
                 itemDisplayPrices: cleanDisplayPrices,
                 seasonalItems: cleanSeasonalItems,
             });
+            ctx.state.hiveEventSaleDirty = false;
             ctx.state.hiveEventSale = res.hiveSale || {
                 ...draft,
                 showShowcase: draft.showShowcase !== false,
