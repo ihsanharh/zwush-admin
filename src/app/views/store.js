@@ -1374,18 +1374,80 @@ function renderServerLogsCard(state) {
     `;
 }
 
+function isoToUtcParts(iso) {
+    if (!iso) return { date: "", time: "" };
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return { date: "", time: "" };
+    const pad = (n) => String(n).padStart(2, "0");
+    return {
+        date: `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`,
+        time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`,
+    };
+}
+
+function utcPartsToIso(dateStr, timeStr) {
+    const cleanDate = String(dateStr || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) return null;
+    const cleanTime = /^\d{2}:\d{2}$/.test(String(timeStr || "").trim())
+        ? String(timeStr).trim()
+        : "23:59";
+    const [y, m, d] = cleanDate.split("-").map(Number);
+    const [hh, mm] = cleanTime.split(":").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d, hh, mm, 59, 0));
+    return Number.isFinite(dt.getTime()) ? dt.toISOString() : null;
+}
+
+function addDaysUtcEndIso(daysFromNow) {
+    const now = new Date();
+    const dt = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysFromNow, 23, 59, 59, 0)
+    );
+    return dt.toISOString();
+}
+
+function formatUtcWibPreview(iso) {
+    if (!iso) return "Tidak ada timer (manual)";
+    const d = new Date(iso);
+    if (!Number.isFinite(d.getTime())) return "Format tanggal tidak valid";
+    const utcFmt = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "UTC",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+    }).format(d);
+    const wibFmt = new Intl.DateTimeFormat("id-ID", {
+        timeZone: "Asia/Jakarta",
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+    }).format(d);
+    const expired = d.getTime() <= Date.now();
+    return `${utcFmt} UTC · ${wibFmt} WIB${expired ? " (Sudah lewat)" : ""}`;
+}
+
 function renderHiveEventSaleCard(state) {
     const hs = state.hiveEventSale || {
         enabled: false,
         eventName: "Hive Event Sale",
         discountPercent: 33,
+        endsAt: null,
         itemNames: [],
         itemDisplayPrices: {},
+        seasonalItems: [],
         updatedAt: null,
     };
     const selectedNames = Array.isArray(hs.itemNames) ? hs.itemNames : [];
     const displayPrices = hs.itemDisplayPrices && typeof hs.itemDisplayPrices === "object" ? hs.itemDisplayPrices : {};
     const selectedSet = new Set(selectedNames.map((n) => String(n).toLowerCase()));
+    const seasonalItems = Array.isArray(hs.seasonalItems) ? hs.seasonalItems : [];
+    const seasonalSet = new Set(seasonalItems.map((s) => String(s?.itemName || "").toLowerCase()));
+
     const activeItems = (Array.isArray(state.adminHiveItems) && state.adminHiveItems.length > 0
         ? state.adminHiveItems.filter((it) => it.active)
         : Array.isArray(state.catalogItems)
@@ -1396,23 +1458,34 @@ function renderHiveEventSaleCard(state) {
     const filteredItems = searchQ
         ? activeItems.filter((it) => String(it.name || "").toLowerCase().includes(searchQ))
         : activeItems;
+    const seasonalSearchQ = String(state.hiveSeasonalSearch || "").trim().toLowerCase();
+    const filteredSeasonalCandidates = seasonalSearchQ
+        ? activeItems.filter((it) => String(it.name || "").toLowerCase().includes(seasonalSearchQ))
+        : activeItems;
 
     const eventPresets = ["Hive Christmas Sale", "Block Friday Sale", "Hive Summer Sale", "Hive Halloween Sale"];
     const pctPresets = [20, 25, 33, 50];
+    const seasonalLabelPresets = ["Seasonal", "Limited", "Charity"];
     const salePct = Math.max(0, Math.min(80, Math.round(Number(hs.discountPercent) || 0)));
+    const saleEndParts = isoToUtcParts(hs.endsAt);
 
     return `
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:14px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <h3 style="margin:0;font-size:15px;font-weight:800;">The Hive Event Sale (Display Harga Normal &amp; Diskon Event)</h3>
+              <h3 style="margin:0;font-size:15px;font-weight:800;">The Hive Event Discount &amp; Seasonal Items</h3>
               <span class="badge ${hs.enabled && selectedNames.length > 0 ? "badge-warning" : "badge-muted"}">
-                ${hs.enabled && selectedNames.length > 0 ? `LIVE · -${salePct}% (${selectedNames.length} item)` : "OFF"}
+                ${hs.enabled && selectedNames.length > 0 ? `SALE LIVE · -${salePct}% (${selectedNames.length} item)` : "SALE OFF"}
               </span>
+              ${
+                  seasonalItems.length > 0
+                      ? `<span class="badge badge-info">SEASONAL · ${seasonalItems.length} item</span>`
+                      : ""
+              }
             </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-              Khusus tampilan frontend saja (harga asli backend/QRIS tetap 100% dari token hasil sync gibot, mis. 7 tok / 15 tok).
+              Satu menu untuk atur Diskon Event (auto-off &amp; auto-sync saat habis) dan Item Seasonal/Limited (penghapusan ikut auto-sync).
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
@@ -1461,6 +1534,31 @@ function renderHiveEventSaleCard(state) {
           </div>
         </div>
 
+        <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <strong style="font-size:12.5px;">⏱ Waktu Berakhir Diskon Event (Countdown &amp; Auto-Sync)</strong>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              <button type="button" id="btn-hive-sale-end-utc2359" class="btn btn-sm btn-secondary" style="font-size:11px;">Set 23:59 UTC (Hive)</button>
+              <button type="button" data-hive-sale-end-days="3" class="btn btn-sm btn-ghost" style="font-size:11px;">+3 Hari</button>
+              <button type="button" data-hive-sale-end-days="7" class="btn btn-sm btn-ghost" style="font-size:11px;">+7 Hari</button>
+              ${
+                  hs.endsAt
+                      ? `<button type="button" id="btn-hive-sale-end-clear" class="btn btn-sm btn-ghost" style="font-size:11px;color:var(--danger);">Hapus Timer</button>`
+                      : ""
+              }
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+            <input id="input-hive-sale-end-date" type="date" class="field-input mono" style="width:165px;font-size:12px;" value="${esc(saleEndParts.date)}" />
+            <input id="input-hive-sale-end-time" type="time" class="field-input mono" style="width:115px;font-size:12px;" value="${esc(saleEndParts.time || (saleEndParts.date ? "23:59" : ""))}" />
+            <span class="badge badge-muted mono" style="font-size:10.5px;">UTC</span>
+            <span id="hive-sale-end-preview" class="mono" style="font-size:11.5px;color:var(--text-muted);">${esc(formatUtcWibPreview(hs.endsAt))}</span>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);">
+            The Hive selalu memakai 23:59 UTC (06:59 WIB hari berikutnya). Saat habis, promo otomatis nonaktif &amp; katalog otomatis di-sync (+2 menit) agar harga token langsung kembali normal.
+          </div>
+        </div>
+
         <div style="display:flex;flex-direction:column;gap:5px;">
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
             <span>Teks Subjudul Etalase Promo (Opsional)</span>
@@ -1485,7 +1583,7 @@ function renderHiveEventSaleCard(state) {
 
         <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-            <strong style="font-size:12.5px;">Item Terpilih &amp; Custom Harga Normal Display (${selectedNames.length} item)</strong>
+            <strong style="font-size:12.5px;">Item Diskon Event &amp; Custom Harga Normal Display (${selectedNames.length} item)</strong>
             <div style="display:flex;flex-wrap:wrap;gap:6px;">
               <button type="button" id="btn-hive-sale-select-ranks" class="btn btn-sm btn-secondary" style="font-size:11px;">+ Semua Rank</button>
               <button type="button" id="btn-hive-sale-clear-items" class="btn btn-sm btn-ghost" style="font-size:11px;">Hapus Pilihan</button>
@@ -1540,7 +1638,7 @@ function renderHiveEventSaleCard(state) {
                            })
                            .join("")}
                      </div>`
-                  : `<div style="font-size:12px;color:var(--text-muted);">Belum ada item dipilih. Klik "+ Semua Rank" atau pilih item dari daftar di bawah.</div>`
+                  : `<div style="font-size:12px;color:var(--text-muted);">Belum ada item diskon event dipilih. Klik "+ Semua Rank" atau pilih dari daftar di bawah.</div>`
           }
 
           <input
@@ -1548,10 +1646,10 @@ function renderHiveEventSaleCard(state) {
             type="search"
             class="field-input"
             value="${esc(state.hiveSaleSearch || "")}"
-            placeholder="Cari item Hive untuk ditambahkan (misal: Rank, Pet, Bundle)..."
+            placeholder="Cari item Hive untuk diskon event (misal: Rank, Pet, Bundle)..."
           />
 
-          <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:160px;overflow-y:auto;padding-top:2px;">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow-y:auto;padding-top:2px;">
             ${
                 filteredItems.length === 0
                     ? `<span style="font-size:12px;color:var(--text-muted);">Tidak ada item yang cocok.</span>`
@@ -1566,11 +1664,111 @@ function renderHiveEventSaleCard(state) {
           </div>
         </div>
 
+        <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;border:1px solid rgba(56,189,248,0.22);">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <strong style="font-size:12.5px;">❄️ Seasonal / Limited Items (${seasonalItems.length} item)</strong>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                Tandai item terbatas (misal Bundle of Hope, December Daily Pass). Saat countdown habis, item tetap aman &amp; baru dihapus otomatis oleh auto-sync (+5m &amp; +1j) jika The Hive sudah menariknya.
+              </div>
+            </div>
+            ${
+                seasonalItems.length > 0
+                    ? `<button type="button" id="btn-hive-seasonal-clear" class="btn btn-sm btn-ghost" style="font-size:11px;">Hapus Semua</button>`
+                    : ""
+            }
+          </div>
+
+          ${
+              seasonalItems.length > 0
+                  ? `<div style="display:flex;flex-direction:column;gap:8px;">
+                       ${seasonalItems
+                           .map((entry) => {
+                               const parts = isoToUtcParts(entry.endsAt);
+                               const matched = itemByLower.get(String(entry.itemName || "").toLowerCase()) || null;
+                               return `
+                                 <div style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border);">
+                                   <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+                                     <div style="min-width:150px;flex:1;">
+                                       <div style="font-size:12.5px;font-weight:800;">❄️ ${esc(entry.itemName)}</div>
+                                       <div style="font-size:11px;color:var(--text-muted);" class="mono">
+                                         ${matched ? `${matched.tokenCost} tok · Aktif di katalog` : "Tidak aktif / belum di katalog"}
+                                       </div>
+                                     </div>
+                                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                       <input
+                                         type="text"
+                                         maxlength="40"
+                                         data-seasonal-label="${esc(entry.itemName)}"
+                                         class="field-input"
+                                         style="width:115px;padding:4px 8px;font-size:11.5px;"
+                                         value="${esc(entry.label || "Seasonal")}"
+                                         placeholder="Seasonal"
+                                       />
+                                       ${seasonalLabelPresets
+                                           .map(
+                                               (lbl) =>
+                                                   `<button type="button" data-seasonal-preset-label="${esc(entry.itemName)}" data-preset-val="${esc(lbl)}" class="btn btn-sm ${entry.label === lbl ? "btn-primary" : "btn-ghost"}" style="font-size:10.5px;padding:3px 7px;">${esc(lbl)}</button>`
+                                           )
+                                           .join("")}
+                                       <button type="button" data-seasonal-toggle-item="${esc(entry.itemName)}" class="btn btn-sm btn-ghost" style="padding:4px 8px;color:var(--danger);">&times;</button>
+                                     </div>
+                                   </div>
+                                   <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                                     <input type="date" data-seasonal-end-date="${esc(entry.itemName)}" class="field-input mono" style="width:155px;padding:4px 8px;font-size:11.5px;" value="${esc(parts.date)}" />
+                                     <input type="time" data-seasonal-end-time="${esc(entry.itemName)}" class="field-input mono" style="width:105px;padding:4px 8px;font-size:11.5px;" value="${esc(parts.time || (parts.date ? "23:59" : ""))}" />
+                                     <span class="badge badge-muted mono" style="font-size:10px;">UTC</span>
+                                     <button type="button" data-seasonal-utc2359="${esc(entry.itemName)}" class="btn btn-sm btn-secondary" style="font-size:10.5px;padding:3px 8px;">23:59 UTC</button>
+                                     ${
+                                         hs.endsAt
+                                             ? `<button type="button" data-seasonal-copy-event-end="${esc(entry.itemName)}" class="btn btn-sm btn-ghost" style="font-size:10.5px;padding:3px 8px;">Ikut Event</button>`
+                                             : ""
+                                     }
+                                     ${
+                                         entry.endsAt
+                                             ? `<button type="button" data-seasonal-clear-end="${esc(entry.itemName)}" class="btn btn-sm btn-ghost" style="font-size:10.5px;padding:3px 7px;color:var(--danger);">× Timer</button>`
+                                             : ""
+                                     }
+                                   </div>
+                                   <div class="mono" data-seasonal-preview="${esc(entry.itemName)}" style="font-size:11px;color:var(--text-muted);">
+                                     ${esc(formatUtcWibPreview(entry.endsAt))}
+                                   </div>
+                                 </div>
+                               `;
+                           })
+                           .join("")}
+                     </div>`
+                  : `<div style="font-size:12px;color:var(--text-muted);">Belum ada item seasonal ditandai. Cari item di bawah untuk menandai sebagai Seasonal / Limited.</div>`
+          }
+
+          <input
+            id="input-hive-seasonal-search"
+            type="search"
+            class="field-input"
+            value="${esc(state.hiveSeasonalSearch || "")}"
+            placeholder="Cari item seasonal (misal: Bundle of Hope, Daily Pass, Winterfest)..."
+          />
+
+          <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow-y:auto;padding-top:2px;">
+            ${
+                filteredSeasonalCandidates.length === 0
+                    ? `<span style="font-size:12px;color:var(--text-muted);">Tidak ada item yang cocok.</span>`
+                    : filteredSeasonalCandidates
+                          .slice(0, 60)
+                          .map((it) => {
+                              const isPicked = seasonalSet.has(String(it.name || "").toLowerCase());
+                              return `<button type="button" data-seasonal-toggle-item="${esc(it.name)}" class="btn btn-sm ${isPicked ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 9px;">${isPicked ? "❄️ " : "+ "}${esc(it.displayName || it.name)}</button>`;
+                          })
+                          .join("")
+            }
+          </div>
+        </div>
+
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <span style="font-size:11.5px;color:var(--text-muted);">
-            Kosongkan Harga Normal untuk hitung otomatis dari % event. Harga jual asli QRIS tetap dari backend (tidak pernah diubah).
+            Banner yang mengarah ke Etalase Promo atau item di atas otomatis menampilkan countdown di zwush.store.
           </span>
-          <button type="button" id="btn-save-hive-sale" class="btn btn-sm btn-primary">Simpan Diskon Event</button>
+          <button type="button" id="btn-save-hive-sale" class="btn btn-sm btn-primary">Simpan Event &amp; Seasonal</button>
         </div>
       </div>
     `;
@@ -2865,7 +3063,7 @@ export function bindStoreView(rootEl, ctx) {
         }
     });
 
-    // The Hive Event Sale (Diskon Item Pilihan)
+    // The Hive Event Sale & Seasonal Items
     const ensureHiveSaleDraft = () => {
         if (!ctx.state.hiveEventSale) {
             ctx.state.hiveEventSale = {
@@ -2873,18 +3071,43 @@ export function bindStoreView(rootEl, ctx) {
                 showShowcase: true,
                 eventName: "Hive Event Sale",
                 discountPercent: 33,
+                endsAt: null,
                 itemNames: [],
                 itemDisplayPrices: {},
+                seasonalItems: [],
                 updatedAt: null,
             };
         }
         if (ctx.state.hiveEventSale.showShowcase === undefined) {
             ctx.state.hiveEventSale.showShowcase = true;
         }
+        if (ctx.state.hiveEventSale.endsAt === undefined) {
+            ctx.state.hiveEventSale.endsAt = null;
+        }
         if (!ctx.state.hiveEventSale.itemDisplayPrices || typeof ctx.state.hiveEventSale.itemDisplayPrices !== "object") {
             ctx.state.hiveEventSale.itemDisplayPrices = {};
         }
+        if (!Array.isArray(ctx.state.hiveEventSale.seasonalItems)) {
+            ctx.state.hiveEventSale.seasonalItems = [];
+        }
         return ctx.state.hiveEventSale;
+    };
+
+    const syncEventSaleEndFromInputs = () => {
+        const draft = ensureHiveSaleDraft();
+        const dateEl = viewRoot.querySelector("#input-hive-sale-end-date");
+        const timeEl = viewRoot.querySelector("#input-hive-sale-end-time");
+        const previewEl = viewRoot.querySelector("#hive-sale-end-preview");
+        const dateVal = String(dateEl?.value || "").trim();
+        let timeVal = String(timeEl?.value || "").trim();
+        if (dateVal && !timeVal && timeEl) {
+            timeVal = "23:59";
+            timeEl.value = timeVal;
+        }
+        draft.endsAt = utcPartsToIso(dateVal, timeVal);
+        if (previewEl) {
+            previewEl.textContent = formatUtcWibPreview(draft.endsAt);
+        }
     };
 
     viewRoot.querySelector("#switch-hive-sale-enabled")?.addEventListener("click", () => {
@@ -2915,6 +3138,33 @@ export function bindStoreView(rootEl, ctx) {
     viewRoot.querySelector("#input-hive-sale-pct")?.addEventListener("input", (e) => {
         const val = Math.max(0, Math.min(80, Math.round(Number(e.target.value) || 0)));
         ensureHiveSaleDraft().discountPercent = val;
+    });
+
+    viewRoot.querySelector("#input-hive-sale-end-date")?.addEventListener("change", syncEventSaleEndFromInputs);
+    viewRoot.querySelector("#input-hive-sale-end-time")?.addEventListener("change", syncEventSaleEndFromInputs);
+
+    viewRoot.querySelector("#btn-hive-sale-end-utc2359")?.addEventListener("click", () => {
+        const draft = ensureHiveSaleDraft();
+        const curDate = String(viewRoot.querySelector("#input-hive-sale-end-date")?.value || "").trim();
+        if (curDate) {
+            draft.endsAt = utcPartsToIso(curDate, "23:59");
+        } else {
+            draft.endsAt = addDaysUtcEndIso(1);
+        }
+        ctx.render();
+    });
+
+    viewRoot.querySelectorAll("[data-hive-sale-end-days]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const days = Number(btn.getAttribute("data-hive-sale-end-days")) || 7;
+            ensureHiveSaleDraft().endsAt = addDaysUtcEndIso(days);
+            ctx.render();
+        });
+    });
+
+    viewRoot.querySelector("#btn-hive-sale-end-clear")?.addEventListener("click", () => {
+        ensureHiveSaleDraft().endsAt = null;
+        ctx.render();
     });
 
     viewRoot.querySelectorAll("[data-hive-sale-preset-name]").forEach((btn) => {
@@ -3005,9 +3255,142 @@ export function bindStoreView(rootEl, ctx) {
         });
     });
 
+    // Seasonal / Limited Items handlers (unified in same card)
+    const findSeasonalEntry = (draft, name) =>
+        (draft.seasonalItems || []).find((s) => String(s?.itemName || "").toLowerCase() === String(name).toLowerCase());
+
+    const syncSeasonalEndForItem = (name) => {
+        const draft = ensureHiveSaleDraft();
+        const entry = findSeasonalEntry(draft, name);
+        if (!entry) return;
+        const safeSel = CSS.escape ? CSS.escape(name) : name.replace(/"/g, '\\"');
+        const dateEl = viewRoot.querySelector(`[data-seasonal-end-date="${safeSel}"]`);
+        const timeEl = viewRoot.querySelector(`[data-seasonal-end-time="${safeSel}"]`);
+        const previewEl = viewRoot.querySelector(`[data-seasonal-preview="${safeSel}"]`);
+        const dateVal = String(dateEl?.value || "").trim();
+        let timeVal = String(timeEl?.value || "").trim();
+        if (dateVal && !timeVal && timeEl) {
+            timeVal = "23:59";
+            timeEl.value = timeVal;
+        }
+        entry.endsAt = utcPartsToIso(dateVal, timeVal);
+        if (previewEl) {
+            previewEl.textContent = formatUtcWibPreview(entry.endsAt);
+        }
+    };
+
+    viewRoot.querySelector("#input-hive-seasonal-search")?.addEventListener("input", (e) => {
+        const selStart = e.target.selectionStart;
+        const selEnd = e.target.selectionEnd;
+        ctx.state.hiveSeasonalSearch = e.target.value;
+        ctx.render();
+        const nextInput = rootEl.querySelector("#input-hive-seasonal-search");
+        if (nextInput) {
+            nextInput.focus();
+            if (selStart !== null && selEnd !== null) {
+                nextInput.setSelectionRange(selStart, selEnd);
+            }
+        }
+    });
+
+    viewRoot.querySelector("#btn-hive-seasonal-clear")?.addEventListener("click", () => {
+        ensureHiveSaleDraft().seasonalItems = [];
+        ctx.render();
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-toggle-item]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-seasonal-toggle-item") || "";
+            if (!name) return;
+            const draft = ensureHiveSaleDraft();
+            const list = [...draft.seasonalItems];
+            const idx = list.findIndex((s) => String(s?.itemName || "").toLowerCase() === name.toLowerCase());
+            if (idx >= 0) {
+                list.splice(idx, 1);
+            } else {
+                list.push({
+                    itemName: name,
+                    label: "Seasonal",
+                    endsAt: draft.endsAt || null,
+                });
+            }
+            draft.seasonalItems = list;
+            ctx.render();
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-label]").forEach((inp) => {
+        inp.addEventListener("input", (e) => {
+            const name = inp.getAttribute("data-seasonal-label") || "";
+            const entry = findSeasonalEntry(ensureHiveSaleDraft(), name);
+            if (entry) entry.label = e.target.value;
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-preset-label]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-seasonal-preset-label") || "";
+            const lbl = btn.getAttribute("data-preset-val") || "Seasonal";
+            const entry = findSeasonalEntry(ensureHiveSaleDraft(), name);
+            if (entry) {
+                entry.label = lbl;
+                ctx.render();
+            }
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-end-date]").forEach((inp) => {
+        inp.addEventListener("change", () => {
+            syncSeasonalEndForItem(inp.getAttribute("data-seasonal-end-date") || "");
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-end-time]").forEach((inp) => {
+        inp.addEventListener("change", () => {
+            syncSeasonalEndForItem(inp.getAttribute("data-seasonal-end-time") || "");
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-utc2359]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-seasonal-utc2359") || "";
+            const draft = ensureHiveSaleDraft();
+            const entry = findSeasonalEntry(draft, name);
+            if (!entry) return;
+            const safeSel = CSS.escape ? CSS.escape(name) : name.replace(/"/g, '\\"');
+            const curDate = String(viewRoot.querySelector(`[data-seasonal-end-date="${safeSel}"]`)?.value || "").trim();
+            entry.endsAt = curDate ? utcPartsToIso(curDate, "23:59") : addDaysUtcEndIso(1);
+            ctx.render();
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-copy-event-end]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-seasonal-copy-event-end") || "";
+            const draft = ensureHiveSaleDraft();
+            const entry = findSeasonalEntry(draft, name);
+            if (entry && draft.endsAt) {
+                entry.endsAt = draft.endsAt;
+                ctx.render();
+            }
+        });
+    });
+
+    viewRoot.querySelectorAll("[data-seasonal-clear-end]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-seasonal-clear-end") || "";
+            const entry = findSeasonalEntry(ensureHiveSaleDraft(), name);
+            if (entry) {
+                entry.endsAt = null;
+                ctx.render();
+            }
+        });
+    });
+
     viewRoot.querySelector("#btn-save-hive-sale")?.addEventListener("click", async (e) => {
         const btn = e.currentTarget;
         const draft = ensureHiveSaleDraft();
+        syncEventSaleEndFromInputs();
         const eventName = (viewRoot.querySelector("#input-hive-sale-name")?.value || draft.eventName || "Hive Event Sale").trim();
         const showcaseSubtitle = String(viewRoot.querySelector("#input-hive-sale-subtitle")?.value ?? draft.showcaseSubtitle ?? "")
             .trim()
@@ -3024,6 +3407,21 @@ export function bindStoreView(rootEl, ctx) {
                 cleanDisplayPrices[nm] = val;
             }
         });
+        const cleanSeasonalItems = (draft.seasonalItems || [])
+            .map((entry) => {
+                const nm = String(entry?.itemName || "").trim();
+                if (!nm) return null;
+                const safeSel = CSS.escape ? CSS.escape(nm) : nm.replace(/"/g, '\\"');
+                const labelInp = viewRoot.querySelector(`[data-seasonal-label="${safeSel}"]`);
+                const dateInp = viewRoot.querySelector(`[data-seasonal-end-date="${safeSel}"]`);
+                const timeInp = viewRoot.querySelector(`[data-seasonal-end-time="${safeSel}"]`);
+                const lbl = String(labelInp?.value ?? entry.label ?? "Seasonal").trim().slice(0, 40) || "Seasonal";
+                const endsAt = dateInp
+                    ? utcPartsToIso(dateInp.value, timeInp?.value || "23:59")
+                    : entry.endsAt || null;
+                return { itemName: nm, label: lbl, endsAt };
+            })
+            .filter(Boolean);
         btn.disabled = true;
         try {
             const res = await apiPost("/api/admin/hive-sale", {
@@ -3032,8 +3430,10 @@ export function bindStoreView(rootEl, ctx) {
                 eventName: eventName || "Hive Event Sale",
                 showcaseSubtitle,
                 discountPercent,
+                endsAt: draft.endsAt || null,
                 itemNames: Array.isArray(draft.itemNames) ? draft.itemNames : [],
                 itemDisplayPrices: cleanDisplayPrices,
+                seasonalItems: cleanSeasonalItems,
             });
             ctx.state.hiveEventSale = res.hiveSale || {
                 ...draft,
@@ -3041,18 +3441,18 @@ export function bindStoreView(rootEl, ctx) {
                 eventName,
                 showcaseSubtitle,
                 discountPercent,
+                endsAt: draft.endsAt || null,
                 itemDisplayPrices: cleanDisplayPrices,
+                seasonalItems: cleanSeasonalItems,
             };
             showToast(
-                ctx.state.hiveEventSale.enabled
-                    ? `Hive Event Sale aktif: ${eventName} (-${discountPercent}%)`
-                    : "Hive Event Sale dinonaktifkan",
+                `Tersimpan · Sale ${ctx.state.hiveEventSale.enabled ? `LIVE (-${discountPercent}%)` : "OFF"} · ${cleanSeasonalItems.length} seasonal item`,
                 "success"
             );
             await loadStoreData(ctx);
             ctx.render();
         } catch (err) {
-            showToast(err?.message || "Gagal menyimpan Hive Event Sale", "error");
+            showToast(err?.message || "Gagal menyimpan Event & Seasonal", "error");
             btn.disabled = false;
         }
     });
