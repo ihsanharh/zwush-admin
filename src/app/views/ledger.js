@@ -484,7 +484,7 @@ export function renderQuickLogModalHtml(draft) {
           <div class="grid-2">
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>Buyer Gamertag</span>
-              <input id="ql-buyer" type="text" class="field-input" value="${esc(draft.buyer ?? "")}" placeholder="e.g. uuchi2246" required />
+              <input id="ql-buyer" type="text" class="field-input" value="${esc(draft.buyer ?? "")}" placeholder="e.g. Steve123" required />
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>Minecoin Pack / Item</span>
@@ -616,7 +616,7 @@ export function renderQuickLogModalHtml(draft) {
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>Recipient (optional)</span>
-              <input id="ql-recipient" type="text" class="field-input" value="${esc(draft.recipient ?? "")}" placeholder="Gamertag" />
+              <input id="ql-recipient" type="text" class="field-input" value="${esc(draft.recipient ?? "")}" placeholder="e.g. Steve123" />
             </label>
           </div>
           <div class="grid-2">

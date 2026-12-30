@@ -118,7 +118,7 @@ var jn=null;function zi(i){jn=typeof i==="function"?i:null}async function fn(i,n
           <div class="grid-2">
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>Buyer Gamertag</span>
-              <input id="ql-buyer" type="text" class="field-input" value="${c(i.buyer??"")}" placeholder="e.g. uuchi2246" required />
+              <input id="ql-buyer" type="text" class="field-input" value="${c(i.buyer??"")}" placeholder="e.g. Steve123" required />
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>Minecoin Pack / Item</span>
@@ -242,7 +242,7 @@ var jn=null;function zi(i){jn=typeof i==="function"?i:null}async function fn(i,n
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
               <span>Recipient (optional)</span>
-              <input id="ql-recipient" type="text" class="field-input" value="${c(i.recipient??"")}" placeholder="Gamertag" />
+              <input id="ql-recipient" type="text" class="field-input" value="${c(i.recipient??"")}" placeholder="e.g. Steve123" />
             </label>
           </div>
           <div class="grid-2">
@@ -1608,7 +1608,7 @@ var jn=null;function zi(i){jn=typeof i==="function"?i:null}async function fn(i,n
             class="field-input mono"
             value="${c(i.buyerGamertag||"")}"
             maxlength="24"
-            placeholder="e.g. Hattori or Pria Soloo2471"
+            placeholder="e.g. Steve123"
             autocomplete="off"
           />
         </label>

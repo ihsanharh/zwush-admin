@@ -880,7 +880,7 @@ function openEditBuyerGamertagModal(order, ctx) {
             class="field-input mono"
             value="${esc(order.buyerGamertag || "")}"
             maxlength="24"
-            placeholder="e.g. Hattori or Pria Soloo2471"
+            placeholder="e.g. Steve123"
             autocomplete="off"
           />
         </label>
