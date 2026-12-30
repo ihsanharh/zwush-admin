@@ -161,6 +161,7 @@ export async function loadPresenceData(ctx) {
         if (res && res.success) {
             state.presence = {
                 totalOnline: Number(res.totalOnline) || 0,
+                totalTabs: Number(res.totalTabs) || Number(res.totalOnline) || 0,
                 byStage: res.byStage || { browsing: 0, checkout: 0, qris: 0, done: 0, history: 0 },
                 byDevice: res.byDevice || { mobile: 0, desktop: 0 },
                 byStoreMode: res.byStoreMode || { hive: 0, minecoins: 0 },
@@ -477,10 +478,11 @@ function renderLiveNowPanel(state, p) {
     const nowMs = p.serverTime ? new Date(p.serverTime).getTime() || Date.now() : Date.now();
 
     const filteredVisitors = p.visitors.filter((v) => {
+        const activeDevices = Array.isArray(v.devices) && v.devices.length > 0 ? v.devices : [v.device];
         if (filter === "CHECKOUT") return v.stage === "checkout" || v.stage === "qris" || v.stage === "done";
         if (filter === "BROWSING") return v.stage === "browsing" || v.stage === "history";
-        if (filter === "MOBILE") return v.device === "mobile";
-        if (filter === "DESKTOP") return v.device === "desktop";
+        if (filter === "MOBILE") return activeDevices.includes("mobile");
+        if (filter === "DESKTOP") return activeDevices.includes("desktop");
         return true;
     });
 
@@ -519,11 +521,23 @@ function renderLiveNowPanel(state, p) {
                 ${nowPaged.items
                     .map((v) => {
                         const info = describeVisitorActivity(v);
-                        const shortId = String(v.sessionId || "").slice(-6).toUpperCase();
-                        const titleLabel = v.gamertag ? v.gamertag : `Visitor #${shortId}`;
+                        const shortId = String(v.visitorId || v.sessionId || "").slice(-6).toUpperCase();
+                        const profileGt = String(v.savedGamertag || "").trim();
+                        const targetGt = String(v.gamertag || "").trim();
+                        const titleLabel = profileGt || targetGt || `Visitor #${shortId}`;
+                        const isGiftingTarget = Boolean(
+                            profileGt && targetGt && profileGt.toLowerCase() !== targetGt.toLowerCase()
+                        );
                         const onSite = formatDurationShort(nowMs - (v.firstSeenAt || nowMs));
                         const ago = formatAgoShort(v.lastSeenAt, nowMs);
-                        const deviceLabel = v.device === "desktop" ? "Desktop" : "Mobile";
+                        const activeDevices = Array.isArray(v.devices) && v.devices.length > 0 ? v.devices : [v.device];
+                        const isMultiDevice = activeDevices.includes("mobile") && activeDevices.includes("desktop");
+                        const deviceLabel = isMultiDevice
+                            ? "Mobile + Desktop"
+                            : activeDevices[0] === "desktop"
+                            ? "Desktop"
+                            : "Mobile";
+                        const tabCount = Math.max(1, Number(v.tabCount) || 1);
                         const modeLabel = v.storeMode === "minecoins" ? "Minecoins" : "The Hive";
                         const regionLabel = `${v.region || "ID"} • ${v.currency || "IDR"}`;
                         const countryBadge =
@@ -538,6 +552,7 @@ function renderLiveNowPanel(state, p) {
                                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                                   <span style="font-size:14px;font-weight:800;color:var(--text-primary);">${esc(titleLabel)}</span>
                                   <span class="badge ${info.badgeCls}">${esc(info.badge)}</span>
+                                  ${isGiftingTarget ? `<span class="badge badge-purple mono">For: ${esc(targetGt)}</span>` : ""}
                                   ${v.orderId ? `<span class="badge badge-neutral mono">#${esc(v.orderId)}</span>` : ""}
                                 </div>
                                 <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;line-height:1.4;">
@@ -554,8 +569,9 @@ function renderLiveNowPanel(state, p) {
                               <span class="badge badge-neutral">${esc(modeLabel)}</span>
                               <span class="badge badge-neutral mono">${esc(regionLabel)}</span>
                               ${countryBadge}
-                              <span class="badge badge-neutral">${esc(deviceLabel)}</span>
-                              <span class="mono" style="color:var(--text-muted);margin-left:auto;font-size:11px;">SID ${esc(shortId)}</span>
+                              <span class="badge ${isMultiDevice ? "badge-accent" : "badge-neutral"}">${esc(deviceLabel)}</span>
+                              ${tabCount > 1 ? `<span class="badge badge-neutral mono">${fmtNum(tabCount)} tabs</span>` : ""}
+                              <span class="mono" style="color:var(--text-muted);margin-left:auto;font-size:11px;">ID ${esc(shortId)}</span>
                             </div>
                           </div>
                         `;
@@ -573,6 +589,9 @@ function renderLiveNowPanel(state, p) {
               </div>
             `;
 
+    const totalTabs = Number(p.totalTabs) || Number(p.totalOnline) || 0;
+    const tabsSuffix = totalTabs > (Number(p.totalOnline) || 0) ? ` · ${fmtNum(totalTabs)} tabs` : "";
+
     return `
       ${
           state.presenceError
@@ -584,7 +603,7 @@ function renderLiveNowPanel(state, p) {
         <div class="surface" style="padding:14px;">
           <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">ONLINE NOW</div>
           <div class="mono" style="font-size:26px;font-weight:900;margin-top:4px;color:${p.totalOnline > 0 ? "var(--success)" : "var(--text-primary)"};">${fmtNum(p.totalOnline)}</div>
-          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byDevice?.mobile || 0)} mobile &middot; ${fmtNum(p.byDevice?.desktop || 0)} desktop</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">${fmtNum(p.byDevice?.mobile || 0)} mobile &middot; ${fmtNum(p.byDevice?.desktop || 0)} desktop${tabsSuffix}</div>
         </div>
         <div class="surface" style="padding:14px;">
           <div style="font-size:11.5px;color:var(--text-muted);font-weight:700;">BROWSING</div>
