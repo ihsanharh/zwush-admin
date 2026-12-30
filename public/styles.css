@@ -1120,3 +1120,18 @@ tr:last-child td { border-bottom: none; }
   user-select: none;
 }
 
+/* Theme-adaptive Zwush brand logo: white+gold on dark, main dark+gold on light */
+.zw-brand-adaptive .zw-brand-on-dark {
+  display: block;
+}
+.zw-brand-adaptive .zw-brand-on-light {
+  display: none;
+}
+html[data-theme="light"] .zw-brand-adaptive .zw-brand-on-dark {
+  display: none;
+}
+html[data-theme="light"] .zw-brand-adaptive .zw-brand-on-light {
+  display: block;
+}
+
+

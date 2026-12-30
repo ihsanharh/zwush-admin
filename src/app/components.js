@@ -86,10 +86,10 @@ export const ICONS = {
 };
 
 /**
- * Renders the Zwush Vault brand icon using the PWA SVG logo asset.
+ * Renders the Zwush Vault brand icon adapting automatically to dark/light themes.
  */
 export function brandMark(size = 32) {
-    return `<img src="/assets/icon-192.png?v=20261227" alt="Zwush Vault" width="${size}" height="${size}" style="width:${size}px;height:${size}px;border-radius:10px;flex-shrink:0;display:block;object-fit:cover;" />`;
+    return `<span class="zw-brand-adaptive" style="width:${size}px;height:${size}px;border-radius:10px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;"><img class="zw-brand-on-dark" src="/assets/logo-dark-96.png?v=20261230" alt="Zwush Vault" width="${size}" height="${size}" style="width:100%;height:100%;object-fit:contain;" /><img class="zw-brand-on-light" src="/assets/logo-light-96.png?v=20261230" alt="Zwush Vault" width="${size}" height="${size}" style="width:100%;height:100%;object-fit:contain;" /></span>`;
 }
 
 const STATUS_BADGE_MAP = {
