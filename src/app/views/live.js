@@ -304,7 +304,7 @@ function renderOrderRows(orders, badgeMode) {
                             mode === "recipient"
                                 ? `<span class="badge badge-warning mono">To: ${esc(o.gamertag)}</span>`
                                 : mode === "sender" && o.buyerGamertag
-                                ? `<span class="badge badge-purple mono">From: ${esc(o.buyerGamertag)}</span>`
+                                ? `<span class="badge badge-purple mono">By: ${esc(o.buyerGamertag)}</span>`
                                 : ""
                         }
                       </div>
@@ -396,7 +396,7 @@ async function openProfileDetailModal(profileKey) {
                       !isAnonProfile && receivedGiftCount > 0
                           ? `
                             <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
-                              <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">RECEIVED GIFTS</div>
+                              <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">BOUGHT BY OTHERS</div>
                               <div class="mono" style="font-size:18px;font-weight:900;margin-top:2px;color:var(--purple);">${fmtNum(receivedGiftPaid)}/${fmtNum(receivedGiftCount)}</div>
                               <div class="mono" style="font-size:11px;color:var(--text-secondary);">${fmtRp(receivedGiftValue)}</div>
                             </div>
@@ -431,10 +431,10 @@ async function openProfileDetailModal(profileKey) {
                                   ? `
                                     <div>
                                       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                                        <span style="font-size:13px;font-weight:800;color:var(--purple);">Received as Gift (${fmtNum(receivedGiftOrders.length)})</span>
+                                        <span style="font-size:13px;font-weight:800;color:var(--purple);">Bought by Others (${fmtNum(receivedGiftOrders.length)})</span>
                                         ${
                                             prof.giftedBySenders?.length
-                                                ? `<span class="badge badge-purple mono">From: ${esc(prof.giftedBySenders.join(", "))}</span>`
+                                                ? `<span class="badge badge-purple mono">By: ${esc(prof.giftedBySenders.join(", "))}</span>`
                                                 : ""
                                         }
                                       </div>
@@ -874,7 +874,7 @@ function renderTrafficStatsPanel(state) {
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
           <div>
             <div style="font-size:14px;font-weight:800;">Top Returning &amp; Frequent Visitors</div>
-            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Tap any visitor to view Last Seen &amp; Self vs Gifted purchases (${esc(rangeMeta.fullLabel)})</div>
+            <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Tap any visitor to view Last Seen &amp; Self vs For-Others purchases (${esc(rangeMeta.fullLabel)})</div>
           </div>
           <span class="badge badge-neutral mono">${fmtNum(stats.frequentList.length)} shown</span>
         </div>
@@ -1009,7 +1009,7 @@ function renderLastSeenPanel(state) {
                                             }
                                             ${
                                                 prof.receivedGiftOrderCount > 0
-                                                    ? `<span class="badge badge-purple mono">Gift from: ${esc(sendersPreview || "Buyer")} (${fmtNum(prof.receivedGiftOrderCount)})</span>`
+                                                    ? `<span class="badge badge-purple mono">Bought by: ${esc(sendersPreview || "Buyer")} (${fmtNum(prof.receivedGiftOrderCount)})</span>`
                                                     : ""
                                             }
                                           `
@@ -1134,7 +1134,7 @@ export function renderLiveView(ctx) {
         subTab === "stats"
             ? "First-party unique visitors, WIB daily totals, and returning repeat visitor analytics"
             : subTab === "profiles"
-            ? "Permanent Last Seen for Gamertag players (Self vs Gifted purchases) & 24h recent web guests"
+            ? "Permanent Last Seen for Gamertag players (Self vs For-Others purchases) & 24h recent web guests"
             : `Real-time 60s heartbeats + instant action updates from zwush.store (auto-expires after ${p.ttlSeconds}s)`;
 
     return `

@@ -549,7 +549,7 @@ function openBuyerDetailModal(buyer, ctx, { onBackToList = null } = {}) {
                 <div class="mono" style="font-size:16px;font-weight:900;margin-top:2px;">${fmtNum(buyer.selfCount)}x</div>
               </div>
               <div class="recessed" style="padding:10px 12px;">
-                <div style="font-size:11px;color:var(--text-muted);">Gifted Others</div>
+                <div style="font-size:11px;color:var(--text-muted);">For Others</div>
                 <div class="mono" style="font-size:16px;font-weight:900;color:var(--purple);margin-top:2px;">${fmtNum(buyer.giftCount)}x</div>
               </div>
             </div>
@@ -557,7 +557,7 @@ function openBuyerDetailModal(buyer, ctx, { onBackToList = null } = {}) {
             ${
                 buyer.recipients && buyer.recipients.length > 0
                     ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;">
-                         <span style="color:var(--text-muted);font-weight:700;">Gifted to:</span>
+                         <span style="color:var(--text-muted);font-weight:700;">Bought for:</span>
                          ${buyer.recipients.map((r) => `<span class="badge badge-purple mono">${esc(r)}</span>`).join("")}
                        </div>`
                     : ""
@@ -580,7 +580,7 @@ function openBuyerDetailModal(buyer, ctx, { onBackToList = null } = {}) {
                                     <div style="min-width:0;">
                                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                         <strong class="truncate" style="font-size:13px;">${esc(o.itemName)}</strong>
-                                        ${isGift ? `<span class="badge badge-purple">GIFT &rarr; ${esc(o.gamertag)}</span>` : ""}
+                                        ${isGift ? `<span class="badge badge-purple">FOR &rarr; ${esc(o.gamertag)}</span>` : ""}
                                         ${statusBadge(o.status)}
                                       </div>
                                       <div class="mono truncate" style="font-size:11px;color:var(--text-muted);margin-top:2px;">
@@ -690,7 +690,7 @@ function openAllBuyersModal(allBuyers, ctx, { skipHistory = false } = {}) {
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" data-buyer-filter="ALL" class="btn btn-sm btn-pill ${filter === "ALL" ? "btn-primary" : "btn-secondary"}">All (${fmtNum(allBuyers.length)})</button>
               <button type="button" data-buyer-filter="REPEAT" class="btn btn-sm btn-pill ${filter === "REPEAT" ? "btn-primary" : "btn-secondary"}">Repeat 2+ (${fmtNum(allBuyers.filter((b) => b.selfCount + b.giftCount >= 2).length)})</button>
-              <button type="button" data-buyer-filter="GIFTED" class="btn btn-sm btn-pill ${filter === "GIFTED" ? "btn-primary" : "btn-secondary"}">Gifted Others (${fmtNum(allBuyers.filter((b) => b.giftCount > 0).length)})</button>
+              <button type="button" data-buyer-filter="GIFTED" class="btn btn-sm btn-pill ${filter === "GIFTED" ? "btn-primary" : "btn-secondary"}">For Others (${fmtNum(allBuyers.filter((b) => b.giftCount > 0).length)})</button>
             </div>
 
             ${
@@ -709,7 +709,7 @@ function openAllBuyersModal(allBuyers, ctx, { skipHistory = false } = {}) {
                                          <strong class="mono truncate" style="font-size:13.5px;">${esc(b.gamertag)}</strong>
                                        </div>
                                        <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
-                                         Self ${fmtNum(b.selfCount)}x &middot; Gifted ${fmtNum(b.giftCount)}x${b.visits > 0 ? ` &middot; ${fmtNum(b.visits)} visits` : ""}
+                                         Self ${fmtNum(b.selfCount)}x &middot; For Others ${fmtNum(b.giftCount)}x${b.visits > 0 ? ` &middot; ${fmtNum(b.visits)} visits` : ""}
                                        </div>
                                      </div>
                                      <div style="text-align:right;flex-shrink:0;">
@@ -928,7 +928,7 @@ export function renderHomeView(ctx) {
               <span class="badge badge-info mono" style="font-size:10.5px;">${orderStats.successRate}% ok</span>
             </div>
             <div class="mono kpi-val">${fmtNum(perf.salesCount)}</div>
-            <div class="mono kpi-sub">Repeat ${orderStats.repeatRate}% &middot; Gifted ${orderStats.giftedRate}%</div>
+            <div class="mono kpi-sub">Repeat ${orderStats.repeatRate}% &middot; For Others ${orderStats.giftedRate}%</div>
           </button>
 
           <button type="button" data-nav="live" class="surface kpi-card">
@@ -1033,7 +1033,7 @@ export function renderHomeView(ctx) {
                                      <div style="min-width:0;">
                                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                                          <strong class="truncate" style="font-size:13.5px;">${esc(o.itemName)}</strong>
-                                         ${isGifted ? `<span class="badge badge-purple" style="font-size:10px;padding:1px 7px;">GIFT</span>` : ""}
+                                         ${isGifted ? `<span class="badge badge-purple" style="font-size:10px;padding:1px 7px;">FOR OTHER</span>` : ""}
                                        </div>
                                        <div class="mono truncate" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
                                          ${esc(o.gamertag)} &middot; ${esc(o.id)} &middot; ${esc(fmtRelativeTime(o.createdAt))}
@@ -1074,7 +1074,7 @@ export function renderHomeView(ctx) {
                                          <strong class="mono truncate" style="font-size:13.5px;">${esc(b.gamertag)}</strong>
                                        </div>
                                        <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
-                                         Self ${fmtNum(b.selfCount)}x &middot; Gifted ${fmtNum(b.giftCount)}x${b.visits > 0 ? ` &middot; ${fmtNum(b.visits)} visits` : ""}
+                                         Self ${fmtNum(b.selfCount)}x &middot; For Others ${fmtNum(b.giftCount)}x${b.visits > 0 ? ` &middot; ${fmtNum(b.visits)} visits` : ""}
                                        </div>
                                      </div>
                                      <div style="text-align:right;flex-shrink:0;">

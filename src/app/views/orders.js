@@ -409,7 +409,7 @@ function renderOrderDetailCard(order, state) {
               data-order-id="${esc(order.id)}"
               class="btn btn-sm btn-secondary"
               style="padding:2px 8px;font-size:11px;min-height:24px;line-height:1.2;"
-              title="Edit buyer gamertag (e.g. gift sender)"
+              title="Edit buyer gamertag"
             >Edit</button>
           </div>
         </div>
@@ -418,8 +418,8 @@ function renderOrderDetailCard(order, state) {
             order.gamertag &&
             order.buyerGamertag.toLowerCase() !== order.gamertag.toLowerCase()
                 ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                     <span style="color:var(--text-muted);">Gift Attribution</span>
-                     <span class="badge badge-purple mono">Gift by ${esc(order.buyerGamertag)} &rarr; ${esc(order.gamertag)}</span>
+                     <span style="color:var(--text-muted);">Buyer Attribution</span>
+                     <span class="badge badge-purple mono">Bought by ${esc(order.buyerGamertag)} &rarr; ${esc(order.gamertag)}</span>
                    </div>`
                 : ""
         }
@@ -540,7 +540,7 @@ function renderOrdersSplitContent(state) {
                             <strong class="mono">${esc(o.id)}</strong>
                             ${orderStatusBadges(o)}
                             ${wasRetried ? `<span class="badge badge-warning">RETRIED</span>` : ""}
-                            ${isGiftOrder ? `<span class="badge badge-purple mono">Gift by ${esc(o.buyerGamertag)}</span>` : ""}
+                            ${isGiftOrder ? `<span class="badge badge-purple mono">By ${esc(o.buyerGamertag)}</span>` : ""}
                             <span class="badge ${cost.era.badgeCls}">${esc(cost.era.shortLabel)}</span>
                             <span class="badge badge-muted">${esc(o.platform)}</span>
                           </div>
@@ -731,7 +731,7 @@ export function renderOrdersView(ctx) {
             <div class="kpi-sub">Across completed orders</div>
           </div>
           <div class="surface kpi-card">
-            <div style="font-size:12px;color:var(--text-muted);">Gifted Orders</div>
+            <div style="font-size:12px;color:var(--text-muted);">For Others</div>
             <div class="mono kpi-val" style="color:var(--purple);">${fmtNum(giftedCount)}</div>
             <div class="mono kpi-sub">Of ${fmtNum(allOrders.length)} loaded</div>
           </div>
@@ -886,7 +886,7 @@ function openEditBuyerGamertagModal(order, ctx) {
         </label>
 
         <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;">
-          Set this to the player who paid for the order. If different from Recipient, it will appear as <strong>Purchased for Others</strong> on the buyer's Live profile, <strong>Received as Gift</strong> on the recipient's profile, and show a gift badge in storefront order history.
+          Set this to the player who paid for the order. If different from Recipient, it will appear as <strong>Purchased for Others</strong> on the buyer's Live profile, <strong>Bought by Others</strong> on the recipient's profile, and show a masked buyer badge in storefront order history.
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
