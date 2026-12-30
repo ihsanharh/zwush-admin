@@ -1465,9 +1465,23 @@ function renderHiveEventSaleCard(state) {
 
     const eventPresets = ["Hive Christmas Sale", "Block Friday Sale", "Hive Summer Sale", "Hive Halloween Sale"];
     const pctPresets = [20, 25, 33, 50];
-    const seasonalLabelPresets = ["Seasonal", "Limited", "Charity"];
+    const seasonalLabelPresets = ["Seasonal", "Limited"];
     const salePct = Math.max(0, Math.min(80, Math.round(Number(hs.discountPercent) || 0)));
     const saleEndParts = isoToUtcParts(hs.endsAt);
+    const hb = {
+        enabled: false,
+        badge: "EVENT PROMO",
+        title: "",
+        subtitle: "",
+        ctaLabel: "Lihat Promo ↓",
+        actionType: "EVENT_SALE",
+        actionValue: "",
+        countdownMode: "EVENT_SALE",
+        customEndsAt: null,
+        accent: "urgent",
+        ...(hs.heroBanner && typeof hs.heroBanner === "object" ? hs.heroBanner : {}),
+    };
+    const hbCustomEndParts = isoToUtcParts(hb.customEndsAt);
 
     return `
       <div class="surface" style="padding:16px;display:flex;flex-direction:column;gap:14px;">
@@ -1761,6 +1775,113 @@ function renderHiveEventSaleCard(state) {
                           })
                           .join("")
             }
+          </div>
+        </div>
+
+        <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;border:1px solid rgba(244,63,94,0.28);">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <strong style="font-size:12.5px;">📣 Banner Atas Hero (Custom Announcement)</strong>
+              <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                Atur teks, badge, timer, warna aksen, dan tujuan klik (bisa ke Diskon Dobel, Item Limited, Item tertentu, atau Kategori).
+              </div>
+            </div>
+            ${renderCustomSwitch({
+                id: "switch-hero-banner-enabled",
+                checked: Boolean(hb.enabled),
+                label: "Tampilkan",
+            })}
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button type="button" data-hero-banner-preset="sale" class="btn btn-sm btn-secondary" style="font-size:11px;padding:4px 9px;">⚡ Isi Cepat: Diskon Dobel</button>
+            <button type="button" data-hero-banner-preset="limited" class="btn btn-sm btn-secondary" style="font-size:11px;padding:4px 9px;">✦ Isi Cepat: Item Limited</button>
+          </div>
+
+          <div class="grid-2">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;">
+              <span>Badge Kecil (opsional)</span>
+              <input id="input-hero-banner-badge" type="text" class="field-input" maxlength="32" value="${esc(hb.badge || "")}" placeholder="e.g. DISKON DOBEL / LIMITED / LUNAR EVENT" />
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;">
+              <span>Teks Tombol CTA</span>
+              <input id="input-hero-banner-cta" type="text" class="field-input" maxlength="48" value="${esc(hb.ctaLabel || "")}" placeholder="e.g. Lihat Item Promo ↓" />
+            </label>
+          </div>
+
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;">
+            <span>Judul Banner</span>
+            <input id="input-hero-banner-title" type="text" class="field-input" maxlength="120" value="${esc(hb.title || "")}" placeholder="e.g. Hive Christmas Sale -33% + Diskon Zwush!" />
+          </label>
+
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;">
+            <span>Subjudul / Keterangan (opsional)</span>
+            <input id="input-hero-banner-subtitle" type="text" class="field-input" maxlength="200" value="${esc(hb.subtitle || "")}" placeholder="e.g. Promo terbatas! Amankan sebelum event berakhir." />
+          </label>
+
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;">Saat Tombol Diklik, Scroll Ke:</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${[
+                  { id: "EVENT_SALE", label: "⚡ Etalase Diskon Dobel" },
+                  { id: "LIMITED", label: "✦ Daftar Item Limited" },
+                  { id: "ITEM", label: "🎯 Item Tertentu" },
+                  { id: "CATEGORY", label: "📂 Kategori Tertentu" },
+              ]
+                  .map(
+                      (opt) =>
+                          `<button type="button" data-hero-banner-action="${opt.id}" class="btn btn-sm ${hb.actionType === opt.id ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 9px;">${opt.label}</button>`
+                  )
+                  .join("")}
+            </div>
+            ${
+                hb.actionType === "ITEM" || hb.actionType === "CATEGORY"
+                    ? `<input id="input-hero-banner-action-val" type="text" class="field-input" maxlength="140" value="${esc(hb.actionValue || "")}" placeholder="${hb.actionType === "ITEM" ? "Nama persis item (misal: Bundle of Hope 2026)" : "ID kategori (rank, bundle, pet, mount, costume, hat, backbling, lainnya)"}" />`
+                    : ""
+            }
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;">Sumber Countdown Timer</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${[
+                  { id: "EVENT_SALE", label: "Ikut Event Sale" },
+                  { id: "NEAREST_LIMITED", label: "Ikut Item Terbatas Terdekat" },
+                  { id: "CUSTOM", label: "Custom Tanggal/Jam UTC" },
+                  { id: "NONE", label: "Tanpa Timer" },
+              ]
+                  .map(
+                      (opt) =>
+                          `<button type="button" data-hero-banner-cdmode="${opt.id}" class="btn btn-sm ${hb.countdownMode === opt.id ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 9px;">${opt.label}</button>`
+                  )
+                  .join("")}
+            </div>
+            ${
+                hb.countdownMode === "CUSTOM"
+                    ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+                         <input id="input-hero-banner-end-date" type="date" class="field-input mono" style="width:155px;padding:4px 8px;font-size:11.5px;" value="${esc(hbCustomEndParts.date)}" />
+                         <input id="input-hero-banner-end-time" type="time" class="field-input mono" style="width:105px;padding:4px 8px;font-size:11.5px;" value="${esc(hbCustomEndParts.time || (hbCustomEndParts.date ? "23:59" : ""))}" />
+                         <span class="badge badge-muted mono" style="font-size:10px;">UTC</span>
+                         <span id="hero-banner-end-preview" class="mono" style="font-size:11px;color:var(--text-muted);">${esc(formatUtcWibPreview(hb.customEndsAt))}</span>
+                       </div>`
+                    : ""
+            }
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <span style="font-size:11.5px;font-weight:700;">Warna Aksen Banner</span>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${[
+                  { id: "urgent", label: "🔴 Urgent Merah" },
+                  { id: "sale", label: "🟡 Promo Emas" },
+                  { id: "theme", label: "🎨 Ikut Tema Aktif" },
+              ]
+                  .map(
+                      (opt) =>
+                          `<button type="button" data-hero-banner-accent="${opt.id}" class="btn btn-sm ${hb.accent === opt.id ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 9px;">${opt.label}</button>`
+                  )
+                  .join("")}
+            </div>
           </div>
         </div>
 
@@ -3437,6 +3558,136 @@ export function bindStoreView(rootEl, ctx) {
         });
     });
 
+    const ensureHeroBannerDraft = () => {
+        const draft = ensureHiveSaleDraft();
+        if (!draft.heroBanner || typeof draft.heroBanner !== "object") {
+            draft.heroBanner = {
+                enabled: false,
+                badge: "EVENT PROMO",
+                title: "",
+                subtitle: "",
+                ctaLabel: "Lihat Promo ↓",
+                actionType: "EVENT_SALE",
+                actionValue: "",
+                countdownMode: "EVENT_SALE",
+                customEndsAt: null,
+                accent: "urgent",
+            };
+        }
+        return draft.heroBanner;
+    };
+
+    const syncHeroBannerCustomEndFromInputs = (markDirty = false) => {
+        const hbDraft = ensureHeroBannerDraft();
+        const dateEl = viewRoot.querySelector("#input-hero-banner-end-date");
+        const timeEl = viewRoot.querySelector("#input-hero-banner-end-time");
+        const previewEl = viewRoot.querySelector("#hero-banner-end-preview");
+        if (!dateEl) return;
+        const dateVal = String(dateEl.value || "").trim();
+        let timeVal = String(timeEl?.value || "").trim();
+        if (dateVal && !timeVal && timeEl) {
+            timeVal = "23:59";
+            timeEl.value = timeVal;
+        }
+        hbDraft.customEndsAt = utcPartsToIso(dateVal, timeVal);
+        if (markDirty) markHiveSaleDirty();
+        if (previewEl) {
+            previewEl.textContent = formatUtcWibPreview(hbDraft.customEndsAt);
+        }
+    };
+
+    viewRoot.querySelector("#switch-hero-banner-enabled")?.addEventListener("click", () => {
+        const hbDraft = ensureHeroBannerDraft();
+        hbDraft.enabled = !hbDraft.enabled;
+        markHiveSaleDirty();
+        ctx.render();
+    });
+
+    viewRoot.querySelectorAll("[data-hero-banner-preset]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const preset = btn.getAttribute("data-hero-banner-preset");
+            const draft = ensureHiveSaleDraft();
+            const hbDraft = ensureHeroBannerDraft();
+            if (preset === "sale") {
+                const evName = (viewRoot.querySelector("#input-hive-sale-name")?.value || draft.eventName || "Hive Event Sale").trim();
+                const pct = Math.max(0, Math.min(80, Math.round(Number(viewRoot.querySelector("#input-hive-sale-pct")?.value ?? draft.discountPercent) || 0)));
+                hbDraft.enabled = true;
+                hbDraft.badge = "DISKON DOBEL";
+                hbDraft.title = pct > 0 ? `${evName} -${pct}% + Diskon Zwush!` : `${evName} Lagi Berjalan!`;
+                hbDraft.subtitle = "Harga The Hive lagi turun, ditambah diskon Zwush makin murah lagi.";
+                hbDraft.ctaLabel = "Lihat Item Promo ↓";
+                hbDraft.actionType = "EVENT_SALE";
+                hbDraft.actionValue = "";
+                hbDraft.countdownMode = "EVENT_SALE";
+                hbDraft.accent = "sale";
+            } else if (preset === "limited") {
+                const count = Array.isArray(draft.seasonalItems) ? draft.seasonalItems.length : 0;
+                hbDraft.enabled = true;
+                hbDraft.badge = "ITEM TERBATAS";
+                hbDraft.title = count > 0 ? `${count} Item Limited & Seasonal Segera Berakhir!` : "Item Limited & Seasonal Tersedia!";
+                hbDraft.subtitle = "Amankan sekarang sebelum ditarik dari toko The Hive.";
+                hbDraft.ctaLabel = "Cek Item Limited ↓";
+                hbDraft.actionType = "LIMITED";
+                hbDraft.actionValue = "";
+                hbDraft.countdownMode = "NEAREST_LIMITED";
+                hbDraft.accent = "urgent";
+            }
+            markHiveSaleDirty();
+            ctx.render();
+        });
+    });
+
+    viewRoot.querySelector("#input-hero-banner-badge")?.addEventListener("input", (e) => {
+        ensureHeroBannerDraft().badge = e.target.value;
+        markHiveSaleDirty();
+    });
+    viewRoot.querySelector("#input-hero-banner-cta")?.addEventListener("input", (e) => {
+        ensureHeroBannerDraft().ctaLabel = e.target.value;
+        markHiveSaleDirty();
+    });
+    viewRoot.querySelector("#input-hero-banner-title")?.addEventListener("input", (e) => {
+        ensureHeroBannerDraft().title = e.target.value;
+        markHiveSaleDirty();
+    });
+    viewRoot.querySelector("#input-hero-banner-subtitle")?.addEventListener("input", (e) => {
+        ensureHeroBannerDraft().subtitle = e.target.value;
+        markHiveSaleDirty();
+    });
+    viewRoot.querySelector("#input-hero-banner-action-val")?.addEventListener("input", (e) => {
+        ensureHeroBannerDraft().actionValue = e.target.value;
+        markHiveSaleDirty();
+    });
+
+    viewRoot.querySelectorAll("[data-hero-banner-action]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            ensureHeroBannerDraft().actionType = btn.getAttribute("data-hero-banner-action") || "EVENT_SALE";
+            markHiveSaleDirty();
+            ctx.render();
+        });
+    });
+    viewRoot.querySelectorAll("[data-hero-banner-cdmode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            ensureHeroBannerDraft().countdownMode = btn.getAttribute("data-hero-banner-cdmode") || "EVENT_SALE";
+            markHiveSaleDirty();
+            ctx.render();
+        });
+    });
+    viewRoot.querySelectorAll("[data-hero-banner-accent]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            ensureHeroBannerDraft().accent = btn.getAttribute("data-hero-banner-accent") || "urgent";
+            markHiveSaleDirty();
+            ctx.render();
+        });
+    });
+    for (const evt of ["input", "change"]) {
+        viewRoot.querySelector("#input-hero-banner-end-date")?.addEventListener(evt, () => {
+            syncHeroBannerCustomEndFromInputs(true);
+        });
+        viewRoot.querySelector("#input-hero-banner-end-time")?.addEventListener(evt, () => {
+            syncHeroBannerCustomEndFromInputs(true);
+        });
+    }
+
     viewRoot.querySelector("#btn-discard-hive-sale")?.addEventListener("click", async () => {
         ctx.state.hiveEventSaleDirty = false;
         await loadStoreData(ctx);
@@ -3448,6 +3699,20 @@ export function bindStoreView(rootEl, ctx) {
         const btn = e.currentTarget;
         const draft = ensureHiveSaleDraft();
         syncEventSaleEndFromInputs(false);
+        syncHeroBannerCustomEndFromInputs(false);
+        const hbDraft = ensureHeroBannerDraft();
+        const cleanHeroBanner = {
+            enabled: Boolean(hbDraft.enabled),
+            badge: String(viewRoot.querySelector("#input-hero-banner-badge")?.value ?? hbDraft.badge ?? "").trim().slice(0, 32),
+            title: String(viewRoot.querySelector("#input-hero-banner-title")?.value ?? hbDraft.title ?? "").trim().slice(0, 120),
+            subtitle: String(viewRoot.querySelector("#input-hero-banner-subtitle")?.value ?? hbDraft.subtitle ?? "").trim().slice(0, 200),
+            ctaLabel: String(viewRoot.querySelector("#input-hero-banner-cta")?.value ?? hbDraft.ctaLabel ?? "").trim().slice(0, 48),
+            actionType: hbDraft.actionType || "EVENT_SALE",
+            actionValue: String(viewRoot.querySelector("#input-hero-banner-action-val")?.value ?? hbDraft.actionValue ?? "").trim().slice(0, 140),
+            countdownMode: hbDraft.countdownMode || "EVENT_SALE",
+            customEndsAt: hbDraft.customEndsAt || null,
+            accent: hbDraft.accent || "urgent",
+        };
         const eventName = (viewRoot.querySelector("#input-hive-sale-name")?.value || draft.eventName || "Hive Event Sale").trim();
         const showcaseSubtitle = String(viewRoot.querySelector("#input-hive-sale-subtitle")?.value ?? draft.showcaseSubtitle ?? "")
             .trim()
@@ -3490,6 +3755,7 @@ export function bindStoreView(rootEl, ctx) {
                 itemNames: Array.isArray(draft.itemNames) ? draft.itemNames : [],
                 itemDisplayPrices: cleanDisplayPrices,
                 seasonalItems: cleanSeasonalItems,
+                heroBanner: cleanHeroBanner,
             });
             ctx.state.hiveEventSaleDirty = false;
             ctx.state.hiveEventSale = res.hiveSale || {
@@ -3501,9 +3767,10 @@ export function bindStoreView(rootEl, ctx) {
                 endsAt: draft.endsAt || null,
                 itemDisplayPrices: cleanDisplayPrices,
                 seasonalItems: cleanSeasonalItems,
+                heroBanner: cleanHeroBanner,
             };
             showToast(
-                `Tersimpan · Sale ${ctx.state.hiveEventSale.enabled ? `LIVE (-${discountPercent}%)` : "OFF"} · ${cleanSeasonalItems.length} seasonal item`,
+                `Tersimpan · Sale ${ctx.state.hiveEventSale.enabled ? `LIVE (-${discountPercent}%)` : "OFF"} · ${cleanSeasonalItems.length} limited/seasonal`,
                 "success"
             );
             await loadStoreData(ctx);
