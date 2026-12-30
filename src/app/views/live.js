@@ -284,10 +284,11 @@ function formatProfileDevice(device) {
     return "Orders";
 }
 
-function renderOrderRows(orders, showRecipient) {
+function renderOrderRows(orders, badgeMode) {
     if (!orders || orders.length === 0) {
         return `<div style="font-size:12px;color:var(--text-muted);padding:10px 0;">None recorded yet.</div>`;
     }
+    const mode = badgeMode === true ? "recipient" : badgeMode || "none";
     return `
       <div style="display:grid;gap:7px;">
         ${orders
@@ -299,8 +300,10 @@ function renderOrderRows(orders, showRecipient) {
                         <span style="font-size:13px;font-weight:800;color:var(--text-primary);">${esc(o.itemName)}</span>
                         ${statusBadge(o.status)}
                         ${
-                            showRecipient
+                            mode === "recipient"
                                 ? `<span class="badge badge-warning mono">To: ${esc(o.gamertag)}</span>`
+                                : mode === "sender" && o.buyerGamertag
+                                ? `<span class="badge badge-purple mono">From: ${esc(o.buyerGamertag)}</span>`
                                 : ""
                         }
                       </div>
@@ -336,6 +339,10 @@ async function openProfileDetailModal(profileKey) {
         const prof = res.profile;
         const selfOrders = Array.isArray(res.selfOrders) ? res.selfOrders : [];
         const giftedOrders = Array.isArray(res.giftedOrders) ? res.giftedOrders : [];
+        const receivedGiftOrders = Array.isArray(res.receivedGiftOrders) ? res.receivedGiftOrders : [];
+        const receivedGiftCount = Number(prof.receivedGiftOrderCount) || receivedGiftOrders.length;
+        const receivedGiftPaid = Number(prof.receivedGiftPaidCount) || 0;
+        const receivedGiftValue = Number(prof.receivedGiftValueIdr) || 0;
         const nowMs = res.serverTime ? new Date(res.serverTime).getTime() || Date.now() : Date.now();
         const shortId = String(prof.visitorIds?.[0] || prof.profileKey || "").slice(-6).toUpperCase();
         const displayName = prof.gamertag ? prof.gamertag : `Guest #${shortId}`;
@@ -384,6 +391,17 @@ async function openProfileDetailModal(profileKey) {
                           `
                           : ""
                   }
+                  ${
+                      !isAnonProfile && receivedGiftCount > 0
+                          ? `
+                            <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
+                              <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">RECEIVED GIFTS</div>
+                              <div class="mono" style="font-size:18px;font-weight:900;margin-top:2px;color:var(--purple);">${fmtNum(receivedGiftPaid)}/${fmtNum(receivedGiftCount)}</div>
+                              <div class="mono" style="font-size:11px;color:var(--text-secondary);">${fmtRp(receivedGiftValue)}</div>
+                            </div>
+                          `
+                          : ""
+                  }
                   <div style="padding:10px 12px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border-subtle);">
                     <div style="font-size:10.5px;color:var(--text-muted);font-weight:700;">SOURCE / REGION</div>
                     <div style="font-size:14px;font-weight:800;margin-top:4px;">${esc(formatProfileDevice(prof.device))} &middot; ${esc(prof.country || prof.region || "ID")}</div>
@@ -403,10 +421,28 @@ async function openProfileDetailModal(profileKey) {
                                       : ""
                               }
                             </div>
-                            ${renderOrderRows(selfOrders, true)}
+                            ${renderOrderRows(selfOrders, "recipient")}
                           </div>
                         `
                         : `
+                          ${
+                              receivedGiftOrders.length > 0
+                                  ? `
+                                    <div>
+                                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                                        <span style="font-size:13px;font-weight:800;color:var(--purple);">Received as Gift (${fmtNum(receivedGiftOrders.length)})</span>
+                                        ${
+                                            prof.giftedBySenders?.length
+                                                ? `<span class="badge badge-purple mono">From: ${esc(prof.giftedBySenders.join(", "))}</span>`
+                                                : ""
+                                        }
+                                      </div>
+                                      ${renderOrderRows(receivedGiftOrders, "sender")}
+                                    </div>
+                                  `
+                                  : ""
+                          }
+
                           <div>
                             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
                               <span style="font-size:13px;font-weight:800;color:var(--warning);">Purchased for Others (${fmtNum(giftedOrders.length)})</span>
@@ -416,14 +452,14 @@ async function openProfileDetailModal(profileKey) {
                                       : ""
                               }
                             </div>
-                            ${renderOrderRows(giftedOrders, true)}
+                            ${renderOrderRows(giftedOrders, "recipient")}
                           </div>
 
                           <div>
                             <div style="font-size:13px;font-weight:800;color:var(--success);margin-bottom:8px;">
                               Purchased for Self (${fmtNum(selfOrders.length)})
                             </div>
-                            ${renderOrderRows(selfOrders, false)}
+                            ${renderOrderRows(selfOrders, "none")}
                           </div>
                         `
                 }
@@ -893,6 +929,12 @@ function renderLastSeenPanel(state) {
                                   (prof.giftedRecipients.length > 3 ? ` +${prof.giftedRecipients.length - 3}` : "")
                                 : "";
 
+                        const sendersPreview =
+                            prof.giftedBySenders && prof.giftedBySenders.length > 0
+                                ? prof.giftedBySenders.slice(0, 3).join(", ") +
+                                  (prof.giftedBySenders.length > 3 ? ` +${prof.giftedBySenders.length - 3}` : "")
+                                : "";
+
                         const targetsPreview =
                             prof.orderedTargets && prof.orderedTargets.length > 0
                                 ? prof.orderedTargets.slice(0, 3).join(", ") +
@@ -946,10 +988,15 @@ function renderLastSeenPanel(state) {
                                                     ? `<span class="badge badge-warning mono">For Others: ${fmtNum(prof.giftOrderCount)} &rarr; ${esc(recipientsPreview)}</span>`
                                                     : ""
                                             }
+                                            ${
+                                                prof.receivedGiftOrderCount > 0
+                                                    ? `<span class="badge badge-purple mono">Gift from: ${esc(sendersPreview || "Buyer")} (${fmtNum(prof.receivedGiftOrderCount)})</span>`
+                                                    : ""
+                                            }
                                           `
                                   }
                                   ${
-                                      prof.totalOrderCount === 0
+                                      prof.totalOrderCount === 0 && !(prof.receivedGiftOrderCount > 0)
                                           ? `<span style="font-size:11.5px;color:var(--text-muted);">No orders yet</span>`
                                           : ""
                                   }

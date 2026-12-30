@@ -104,7 +104,7 @@ function getFilteredAndSortedOrders(state) {
         }
 
         if (query) {
-            const haystack = [o.id, o.gamertag, o.itemName, o.platformUserId, o.voucherCode]
+            const haystack = [o.id, o.gamertag, o.buyerGamertag, o.itemName, o.platformUserId, o.voucherCode]
                 .filter(Boolean)
                 .join(" ")
                 .toLowerCase();
@@ -399,10 +399,30 @@ function renderOrderDetailCard(order, state) {
           <span style="color:var(--text-muted);">Gamertag</span>
           <strong class="mono">${esc(order.gamertag)}</strong>
         </div>
-        <div style="display:flex;justify-content:space-between;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <span style="color:var(--text-muted);">Buyer (${esc(order.platform)})</span>
-          <span class="mono truncate" style="max-width:210px;">${esc(order.buyerGamertag || order.platformUserId || "-")}</span>
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span class="mono truncate" style="max-width:170px;">${esc(order.buyerGamertag || order.platformUserId || "-")}</span>
+            <button
+              type="button"
+              data-order-act="edit-buyer"
+              data-order-id="${esc(order.id)}"
+              class="btn btn-sm btn-secondary"
+              style="padding:2px 8px;font-size:11px;min-height:24px;line-height:1.2;"
+              title="Edit buyer gamertag (e.g. gift sender)"
+            >Edit</button>
+          </div>
         </div>
+        ${
+            order.buyerGamertag &&
+            order.gamertag &&
+            order.buyerGamertag.toLowerCase() !== order.gamertag.toLowerCase()
+                ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                     <span style="color:var(--text-muted);">Gift Attribution</span>
+                     <span class="badge badge-purple mono">Gift by ${esc(order.buyerGamertag)} &rarr; ${esc(order.gamertag)}</span>
+                   </div>`
+                : ""
+        }
         <div style="display:flex;justify-content:space-between;gap:8px;">
           <span style="color:var(--text-muted);">Nominal (Code ${esc(order.uniqueCode)})</span>
           <strong class="mono">${fmtRp(order.totalNominal)}</strong>
@@ -503,6 +523,11 @@ function renderOrdersSplitContent(state) {
                   const wasRetried =
                       hasOrderRecoveryHistory(o) &&
                       !["FAILED", "INSUFFICIENT_TOKENS"].includes(String(o.status || "").toUpperCase());
+                  const isGiftOrder = Boolean(
+                      o.buyerGamertag &&
+                          o.gamertag &&
+                          String(o.buyerGamertag).toLowerCase() !== String(o.gamertag).toLowerCase()
+                  );
                   return `
                     <div
                       class="surface"
@@ -515,6 +540,7 @@ function renderOrdersSplitContent(state) {
                             <strong class="mono">${esc(o.id)}</strong>
                             ${orderStatusBadges(o)}
                             ${wasRetried ? `<span class="badge badge-warning">RETRIED</span>` : ""}
+                            ${isGiftOrder ? `<span class="badge badge-purple mono">Gift by ${esc(o.buyerGamertag)}</span>` : ""}
                             <span class="badge ${cost.era.badgeCls}">${esc(cost.era.shortLabel)}</span>
                             <span class="badge badge-muted">${esc(o.platform)}</span>
                           </div>
@@ -522,7 +548,7 @@ function renderOrdersSplitContent(state) {
                             ${esc(o.itemName)} &rarr; <span style="color:var(--accent-text);">${esc(o.gamertag)}</span>
                           </div>
                           <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
-                            ${esc(fmtDateTime(o.createdAt))} &middot; ${esc(o.platformUserId || "-")}
+                            ${esc(fmtDateTime(o.createdAt))} &middot; ${esc(o.buyerGamertag || o.platformUserId || "-")}
                           </div>
                         </div>
                         <div style="text-align:right;flex-shrink:0;">
@@ -829,6 +855,95 @@ function openEditGamertagModal(order, ctx) {
     });
 }
 
+function openEditBuyerGamertagModal(order, ctx) {
+    const html = `
+      <form id="edit-buyer-gamertag-form" style="display:flex;flex-direction:column;gap:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <div class="mono" style="font-size:12px;font-weight:800;color:var(--accent-text);">${esc(order.id)}</div>
+            <h3 style="margin:2px 0 0;font-size:16px;font-weight:900;">Edit Buyer Gamertag</h3>
+          </div>
+          <button type="button" data-modal-close class="btn btn-sm btn-secondary">&times;</button>
+        </div>
+
+        <div class="recessed" style="padding:10px 12px;font-size:12.5px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;">
+          <div>Item: <strong>${esc(order.itemName)}</strong></div>
+          <div>Recipient (Target): <strong class="mono">${esc(order.gamertag)}</strong></div>
+          <div>Current Buyer: <strong class="mono">${esc(order.buyerGamertag || "(Guest / Self)")}</strong></div>
+        </div>
+
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:12.5px;font-weight:700;">
+          <span>Buyer Gamertag (3&ndash;24 chars, or empty for Guest/Self)</span>
+          <input
+            id="edit-buyer-gamertag-input"
+            type="text"
+            class="field-input mono"
+            value="${esc(order.buyerGamertag || "")}"
+            maxlength="24"
+            placeholder="e.g. Hattori or Pria Soloo2471"
+            autocomplete="off"
+          />
+        </label>
+
+        <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;">
+          Set this to the player who paid for the order. If different from Recipient, it will appear as <strong>Purchased for Others</strong> on the buyer's Live profile, <strong>Received as Gift</strong> on the recipient's profile, and show a gift badge in storefront order history.
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="btn-clear-buyer-gamertag" class="btn btn-sm btn-ghost">Clear (Guest/Self)</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" data-modal-close class="btn btn-secondary">Cancel</button>
+            <button type="submit" id="btn-save-buyer-gamertag" class="btn btn-primary">Save Buyer</button>
+          </div>
+        </div>
+      </form>
+    `;
+
+    openModal(html, (panel) => {
+        const input = panel.querySelector("#edit-buyer-gamertag-input");
+        const clearBtn = panel.querySelector("#btn-clear-buyer-gamertag");
+        const form = panel.querySelector("#edit-buyer-gamertag-form");
+        const submitBtn = panel.querySelector("#btn-save-buyer-gamertag");
+
+        input?.focus();
+        input?.select();
+
+        clearBtn?.addEventListener("click", () => {
+            if (input) {
+                input.value = "";
+                input.focus();
+            }
+        });
+
+        form?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const nextBuyer = (input?.value || "").trim();
+            if (nextBuyer.length > 0 && (nextBuyer.length < 3 || nextBuyer.length > 24)) {
+                showToast("Buyer Gamertag must be 3-24 characters (or empty to clear).", "error");
+                return;
+            }
+            submitBtn.disabled = true;
+            try {
+                const res = await apiPost(`/api/orders/${encodeURIComponent(order.id)}/buyer-gamertag`, {
+                    buyerGamertag: nextBuyer || null,
+                });
+                closeModal();
+                const label = nextBuyer || "Guest/Self";
+                const repairNote = res?.visitorRepaired ? " (Live visitor profile repaired)" : "";
+                showToast(`Updated buyer for ${order.id} -> ${label}${repairNote}`, "success");
+                if (ctx.state) {
+                    ctx.state.visitorProfiles = null;
+                }
+                await loadOrdersData(ctx);
+                ctx.render();
+            } catch (err) {
+                showToast(err?.message || "Failed updating buyer gamertag", "error");
+                submitBtn.disabled = false;
+            }
+        });
+    });
+}
+
 function openMobileOrderModal(order, ctx) {
     const html = `
       <div style="display:flex;flex-direction:column;gap:14px;">
@@ -863,6 +978,11 @@ async function executeOrderAction(orderId, action, ctx) {
 
     if (action === "fixtag") {
         openEditGamertagModal(order, ctx);
+        return;
+    }
+
+    if (action === "edit-buyer") {
+        openEditBuyerGamertagModal(order, ctx);
         return;
     }
 
