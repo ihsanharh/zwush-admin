@@ -1667,7 +1667,7 @@ function renderHiveEventSaleCard(state) {
         <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;border:1px solid rgba(56,189,248,0.22);">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
             <div>
-              <strong style="font-size:12.5px;">❄️ Seasonal / Limited Items (${seasonalItems.length} item)</strong>
+              <strong style="font-size:12.5px;">✦ Seasonal / Limited Items (${seasonalItems.length} item)</strong>
               <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
                 Tandai item terbatas (misal Bundle of Hope, December Daily Pass). Saat countdown habis, item tetap aman &amp; baru dihapus otomatis oleh auto-sync (+5m &amp; +1j) jika The Hive sudah menariknya.
               </div>
@@ -1690,7 +1690,7 @@ function renderHiveEventSaleCard(state) {
                                  <div style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border);">
                                    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
                                      <div style="min-width:150px;flex:1;">
-                                       <div style="font-size:12.5px;font-weight:800;">❄️ ${esc(entry.itemName)}</div>
+                                       <div style="font-size:12.5px;font-weight:800;">✦ ${esc(entry.itemName)}</div>
                                        <div style="font-size:11px;color:var(--text-muted);" class="mono">
                                          ${matched ? `${matched.tokenCost} tok · Aktif di katalog` : "Tidak aktif / belum di katalog"}
                                        </div>
@@ -1757,7 +1757,7 @@ function renderHiveEventSaleCard(state) {
                           .slice(0, 60)
                           .map((it) => {
                               const isPicked = seasonalSet.has(String(it.name || "").toLowerCase());
-                              return `<button type="button" data-seasonal-toggle-item="${esc(it.name)}" class="btn btn-sm ${isPicked ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 9px;">${isPicked ? "❄️ " : "+ "}${esc(it.displayName || it.name)}</button>`;
+                              return `<button type="button" data-seasonal-toggle-item="${esc(it.name)}" class="btn btn-sm ${isPicked ? "btn-primary" : "btn-secondary"}" style="font-size:11px;padding:4px 9px;">${isPicked ? "✦ " : "+ "}${esc(it.displayName || it.name)}</button>`;
                           })
                           .join("")
             }

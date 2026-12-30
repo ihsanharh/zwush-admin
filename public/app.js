@@ -3113,7 +3113,7 @@ var Zn=null;function N2(I){Zn=typeof I==="function"?I:null}async function $n(I,n
         <div class="recessed" style="padding:12px;display:flex;flex-direction:column;gap:10px;border:1px solid rgba(56,189,248,0.22);">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
             <div>
-              <strong style="font-size:12.5px;">❄️ Seasonal / Limited Items (${h.length} item)</strong>
+              <strong style="font-size:12.5px;">✦ Seasonal / Limited Items (${h.length} item)</strong>
               <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
                 Tandai item terbatas (misal Bundle of Hope, December Daily Pass). Saat countdown habis, item tetap aman &amp; baru dihapus otomatis oleh auto-sync (+5m &amp; +1j) jika The Hive sudah menariknya.
               </div>
@@ -3126,7 +3126,7 @@ var Zn=null;function N2(I){Zn=typeof I==="function"?I:null}async function $n(I,n
                                  <div style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;background:var(--bg-elevated);border:1px solid var(--border);">
                                    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
                                      <div style="min-width:150px;flex:1;">
-                                       <div style="font-size:12.5px;font-weight:800;">❄️ ${f(H.itemName)}</div>
+                                       <div style="font-size:12.5px;font-weight:800;">✦ ${f(H.itemName)}</div>
                                        <div style="font-size:11px;color:var(--text-muted);" class="mono">
                                          ${_?`${_.tokenCost} tok · Aktif di katalog`:"Tidak aktif / belum di katalog"}
                                        </div>
@@ -3169,7 +3169,7 @@ var Zn=null;function N2(I){Zn=typeof I==="function"?I:null}async function $n(I,n
           />
 
           <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:150px;overflow-y:auto;padding-top:2px;">
-            ${W.length===0?'<span style="font-size:12px;color:var(--text-muted);">Tidak ada item yang cocok.</span>':W.slice(0,60).map((H)=>{let E=$.has(String(H.name||"").toLowerCase());return`<button type="button" data-seasonal-toggle-item="${f(H.name)}" class="btn btn-sm ${E?"btn-primary":"btn-secondary"}" style="font-size:11px;padding:4px 9px;">${E?"❄️ ":"+ "}${f(H.displayName||H.name)}</button>`}).join("")}
+            ${W.length===0?'<span style="font-size:12px;color:var(--text-muted);">Tidak ada item yang cocok.</span>':W.slice(0,60).map((H)=>{let E=$.has(String(H.name||"").toLowerCase());return`<button type="button" data-seasonal-toggle-item="${f(H.name)}" class="btn btn-sm ${E?"btn-primary":"btn-secondary"}" style="font-size:11px;padding:4px 9px;">${E?"✦ ":"+ "}${f(H.displayName||H.name)}</button>`}).join("")}
           </div>
         </div>
 
