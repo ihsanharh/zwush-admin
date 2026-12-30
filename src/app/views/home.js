@@ -262,7 +262,7 @@ function buildAllBuyersList(state, allOrderBuyers = []) {
 }
 
 function compactPeriodBadgeLabel(rawLabel, financeRange, brazilOnly) {
-    if (brazilOnly) return "Brazil Era";
+    if (brazilOnly) return "Gamma Era";
     const map = {
         day: "Today",
         week: "7 Days",

@@ -24,6 +24,8 @@ import {
     computeLatestRestockRates,
     CURRENT_BRAZIL_RATES,
     DEC12_BRAZIL_BATCH_ENTRIES,
+    formatFxCode,
+    maskSourcingText,
 } from "../eraCost.js";
 import { TURKEY_INVENTORY_LEDGER } from "../historicInventory.js";
 
@@ -31,7 +33,7 @@ const AUTO_ORDER_TYPES = new Set(["HIVE_SALE", "REFUND_REVERSAL"]);
 
 export const QUICK_LOG_MODES = [
     { id: "COIN_SALE", label: "Coin Sale" },
-    { id: "FX_DEPOSIT", label: "BRL Deposit" },
+    { id: "FX_DEPOSIT", label: "GMA Deposit" },
     { id: "MINECOIN_BUY", label: "Buy Minecoins" },
     { id: "TOKEN_CONVERT", label: "Buy Tokens" },
     { id: "GIVEAWAY", label: "Giveaway" },
@@ -45,8 +47,8 @@ export const MINECOIN_PRESETS = [
     { id: "mc_1020", label: "49K / 1,020 MC", minecoins: 1020, idrCost: 49000, fxOut: 0, itemName: "1020 Minecoins" },
     { id: "mc_1720", label: "70K / 1,720 MC", minecoins: 1720, idrCost: 70000, fxOut: 0, itemName: "1720 Minecoins" },
     { id: "mc_320", label: "40K / 320 MC", minecoins: 320, idrCost: 40000, fxOut: 0, itemName: "320 Minecoins" },
-    { id: "mc_brl_3500", label: "BRL 3,500 MC (R$ 49.99)", minecoins: 3500, idrCost: 0, fxOut: 49.99, itemName: "3500 Minecoins" },
-    { id: "mc_brl_320", label: "BRL 320 MC (R$ 5.90)", minecoins: 320, idrCost: 0, fxOut: 5.9, itemName: "320 Minecoins" },
+    { id: "mc_brl_3500", label: "GMA 3,500 MC (GMA 49.99)", minecoins: 3500, idrCost: 0, fxOut: 49.99, itemName: "3500 Minecoins" },
+    { id: "mc_brl_320", label: "GMA 320 MC (GMA 5.90)", minecoins: 320, idrCost: 0, fxOut: 5.9, itemName: "320 Minecoins" },
 ];
 
 export const TOKEN_PRESETS = [
@@ -316,7 +318,7 @@ export function buildQuickLogPayload(mode, values = {}) {
         case "FX_DEPOSIT": {
             const fxIn = toFloat(values.fxIn);
             const cashOut = toInt(values.cashOut);
-            const desc = String(values.description || "").trim() || `DEPOSIT BRL (R$ ${fxIn})`;
+            const desc = String(values.description || "").trim() || `DEPOSIT GMA (GMA ${fxIn})`;
             return {
                 ...base,
                 type: "FX_DEPOSIT",
@@ -530,7 +532,7 @@ export function renderQuickLogModalHtml(draft) {
         bodyHtml = `
           <div class="grid-2">
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
-              <span>BRL Deposited (R$)</span>
+              <span>GMA Deposited</span>
               <input id="ql-fx-in" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxIn ?? 130)}" required />
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
@@ -540,7 +542,7 @@ export function renderQuickLogModalHtml(draft) {
           </div>
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
             <span>Description</span>
-            <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "DEPOSIT BRL")}" required />
+            <input id="ql-desc" type="text" class="field-input" value="${esc(draft.description ?? "DEPOSIT GMA")}" required />
           </label>
           <div class="grid-2">
             <div style="display:flex;flex-direction:column;gap:4px;">
@@ -569,7 +571,7 @@ export function renderQuickLogModalHtml(draft) {
               <input id="ql-cash-out" type="number" min="0" class="field-input mono" value="${esc(draft.cashOut ?? 49000)}" />
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
-              <span>BRL Spent (R$)</span>
+              <span>GMA Spent</span>
               <input id="ql-fx-out" type="number" step="0.01" min="0" class="field-input mono" value="${esc(draft.fxOut ?? 0)}" />
             </label>
           </div>
@@ -783,7 +785,7 @@ function applyMinecoinPresetToPanel(panel, mode, preset) {
         setVal("#ql-mc-in", preset.minecoins);
         setVal("#ql-cash-out", preset.idrCost);
         setVal("#ql-fx-out", preset.fxOut);
-        setVal("#ql-desc", preset.fxOut > 0 ? `Buy ${fmtNum(preset.minecoins)} Minecoins (BRL)` : `Buy ${fmtNum(preset.minecoins)} Minecoins`);
+        setVal("#ql-desc", preset.fxOut > 0 ? `Buy ${fmtNum(preset.minecoins)} Minecoins (GMA)` : `Buy ${fmtNum(preset.minecoins)} Minecoins`);
     }
 }
 
@@ -946,7 +948,7 @@ const ALL_LEDGER_TYPE_OPTIONS = [
     { value: "HIVE_SALE", label: "Hive Sale (Auto)" },
     { value: "REFUND_REVERSAL", label: "Refund Reversal (Auto)" },
     { value: "COIN_SALE", label: "Coin Sale" },
-    { value: "FX_DEPOSIT", label: "BRL / FX Deposit" },
+    { value: "FX_DEPOSIT", label: "GMA / FX Deposit" },
     { value: "MINECOIN_BUY", label: "Buy Minecoins" },
     { value: "TOKEN_CONVERT", label: "Buy Tokens" },
     { value: "GIVEAWAY", label: "Giveaway" },
@@ -968,8 +970,8 @@ const EDIT_CHANNEL_OPTIONS = [
 
 const FX_CURRENCY_OPTIONS = [
     { value: "__NONE__", label: "None" },
-    { value: "BRL", label: "BRL (R$)" },
-    { value: "TRY", label: "TRY (Historic)" },
+    { value: "BRL", label: "GMA (Active)" },
+    { value: "TRY", label: "ALP (Historic)" },
 ];
 
 function cleanNullableText(value) {
@@ -1172,11 +1174,12 @@ export function renderEditLedgerModalHtml(draft = {}) {
 
 function confirmDeleteLedgerEntry(ctx, entry, fallbackReload) {
     const isAutoOrder = AUTO_ORDER_TYPES.has(entry.type) && Boolean(entry.orderId);
+    const displayDesc = maskSourcingText(entry.description);
     openConfirmModal({
         title: isAutoOrder ? "Delete Auto-Synced Ledger Entry?" : "Delete Ledger Entry?",
         message: isAutoOrder
-            ? `Removes "${entry.description}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances. The underlying order in the Orders tab stays intact.`
-            : `Removes "${entry.description}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances.`,
+            ? `Removes "${displayDesc}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances. The underlying order in the Orders tab stays intact.`
+            : `Removes "${displayDesc}" (${fmtDateTime(entry.occurredAt)}) from the ledger and recalculates cash/asset balances.`,
         confirmLabel: "Delete Entry",
         confirmTone: "btn-danger",
         onConfirm: async () => {
@@ -1328,7 +1331,7 @@ export function renderBalanceSyncModalHtml({ tab = "sync", channels = {}, fromCh
             : `
               <form id="bs-sync-form" style="display:flex;flex-direction:column;gap:12px;">
                 <div class="recessed" style="padding:10px 12px;font-size:12px;color:var(--text-secondary);">
-                  Enter the exact real balances currently shown in your <strong>m-Banking</strong> and <strong>GoPay Merchant</strong>. Zwush Vault automatically logs only the difference so future QRIS sales, BRL restocks, and Prive stay 100% in sync.
+                  Enter the exact real balances currently shown in your <strong>m-Banking</strong> and <strong>GoPay Merchant</strong>. Zwush Vault automatically logs only the difference so future QRIS sales, GMA restocks, and Prive stay 100% in sync.
                 </div>
                 <div style="display:flex;flex-direction:column;gap:8px;">
                   ${BALANCE_CHANNELS.map(
@@ -1562,10 +1565,10 @@ function renderLedgerRowsHtml(entries, { readOnly = false } = {}) {
                     <span class="badge ${typeMeta.cls}">${esc(typeMeta.label)}</span>
                     ${isAutoOrder ? `<span class="badge badge-muted">Auto</span>` : ""}
                     ${entry.orderId ? `<strong class="mono" style="font-size:12px;">${esc(entry.orderId)}</strong>` : ""}
-                    ${isTry ? `<span class="badge badge-muted">TRY &middot; Hist</span>` : ""}
-                    ${isBrl ? `<span class="badge badge-success">BRL</span>` : ""}
+                    ${isTry ? `<span class="badge badge-muted">ALP &middot; Hist</span>` : ""}
+                    ${isBrl ? `<span class="badge badge-success">GMA</span>` : ""}
                   </div>
-                  <div style="font-weight:700;margin-top:3px;">${esc(entry.description)}</div>
+                  <div style="font-weight:700;margin-top:3px;">${esc(maskSourcingText(entry.description))}</div>
                   <div class="mono" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
                     ${esc(fmtDateTime(entry.occurredAt))}
                     ${entry.recipient ? ` &middot; &rarr; ${esc(entry.recipient)}` : ""}
@@ -1575,7 +1578,7 @@ function renderLedgerRowsHtml(entries, { readOnly = false } = {}) {
                   ${esc(fmtSigned(cashDiff, fmtRp))}
                 </td>
                 <td class="num-right mono" style="color:${isBrl ? "var(--success)" : "var(--text-muted)"};">
-                  ${fxDiff === 0 ? "-" : `${fxDiff > 0 ? "+" : "-"}${esc(fmtNum(Math.abs(fxDiff)))} ${esc(entry.fxCurrency || "")}`}
+                  ${fxDiff === 0 ? "-" : `${fxDiff > 0 ? "+" : "-"}${esc(fmtNum(Math.abs(fxDiff)))} ${esc(formatFxCode(entry.fxCurrency || ""))}`}
                 </td>
                 <td class="num-right mono" style="color:${mcDiff > 0 ? "var(--accent-text)" : mcDiff < 0 ? "var(--warning)" : "var(--text-muted)"};">
                   ${esc(fmtSigned(mcDiff, fmtNum))}
@@ -1610,7 +1613,14 @@ function filterAndPaginateHistoricRows(rows, state) {
     const filtered = rows.filter((entry) => {
         if (allowedTypes && !allowedTypes.has(entry.type)) return false;
         if (query) {
-            const hay = [entry.description, entry.orderId, entry.accountName, entry.recipient, entry.type]
+            const hay = [
+                entry.description,
+                maskSourcingText(entry.description),
+                entry.orderId,
+                entry.accountName,
+                entry.recipient,
+                entry.type,
+            ]
                 .filter(Boolean)
                 .join(" ")
                 .toLowerCase();
@@ -1630,7 +1640,7 @@ function filterAndPaginateHistoricRows(rows, state) {
 }
 
 /**
- * Renders the Inventory & Cash Ledger view with Global Combined Inventory, Method tabs (Brazil Live / Windows Bundle / Turkey Excel 178), and Quick Log.
+ * Renders the Inventory & Cash Ledger view with Global Combined Inventory, Method tabs (Gamma Live / Beta / Alpha Excel 178), and Quick Log.
  */
 export function renderLedgerView(ctx) {
     const { state } = ctx;
@@ -1647,9 +1657,9 @@ export function renderLedgerView(ctx) {
     const methodTab = state.ledgerMethodTab || "BRAZIL";
     const winRows = buildWindowsBundleLedgerRows(state.orders || []);
     const methodOptions = [
-        { value: "BRAZIL", label: `Brazil Method (Live · ${fmtNum(state.ledgerPagination?.total ?? liveEntries.length)})` },
-        { value: "WINDOWS", label: `Windows Bundle (${fmtNum(winRows.length)})` },
-        { value: "TURKEY", label: `Turkey Method Excel (${fmtNum(TURKEY_INVENTORY_LEDGER.length)})` },
+        { value: "BRAZIL", label: `Gamma Method (Live · ${fmtNum(state.ledgerPagination?.total ?? liveEntries.length)})` },
+        { value: "WINDOWS", label: `Beta Method (${fmtNum(winRows.length)})` },
+        { value: "TURKEY", label: `Alpha Method Excel (${fmtNum(TURKEY_INVENTORY_LEDGER.length)})` },
     ];
 
     let entries = liveEntries;
@@ -1670,14 +1680,14 @@ export function renderLedgerView(ctx) {
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
           <div>
             <h2 style="margin:0;font-size:18px;font-weight:900;">Inventory &amp; Cash Ledger</h2>
-            <div style="font-size:12.5px;color:var(--text-muted);">Live Brazil Method ledger + Historic Windows Bundle &amp; Turkey Method Excel inventory</div>
+            <div style="font-size:12.5px;color:var(--text-muted);">Live Gamma Method ledger + Historic Beta &amp; Alpha Method archive inventory</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" id="btn-sync-bank-ledger" class="btn btn-sm btn-secondary btn-pill" style="border-color:var(--accent);color:var(--accent-text);">
               Sync Bank &amp; GoPay
             </button>
             <button type="button" id="btn-seed-dec12-brazil" class="btn btn-sm btn-secondary btn-pill">
-              Log Dec 12 Brazil Batch
+              Log Dec 12 Gamma Batch
             </button>
             <button type="button" id="btn-refresh-ledger" class="btn btn-sm btn-secondary btn-pill">
               ${ICONS.refresh}<span>${state.ledgerLoading ? "Syncing..." : "Refresh"}</span>
@@ -1695,8 +1705,8 @@ export function renderLedgerView(ctx) {
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;">
             <div class="recessed" style="padding:9px 12px;">
-              <div style="font-size:11.5px;color:var(--text-muted);">BRL Active</div>
-              <strong class="mono" style="font-size:14.5px;color:var(--success);">R$ ${esc(Number(globalInv.totalBrl).toLocaleString("id-ID", { maximumFractionDigits: 2 }))}</strong>
+              <div style="font-size:11.5px;color:var(--text-muted);">GMA Active</div>
+              <strong class="mono" style="font-size:14.5px;color:var(--success);">GMA ${esc(Number(globalInv.totalBrl).toLocaleString("id-ID", { maximumFractionDigits: 2 }))}</strong>
               <div class="mono" style="font-size:11px;color:var(--text-muted);">${fmtRp(globalInv.brlIdr)}</div>
             </div>
             <div class="recessed" style="padding:9px 12px;">
@@ -1721,7 +1731,7 @@ export function renderLedgerView(ctx) {
             rates
                 ? `<div class="grid-4">
                      <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                       <span style="font-size:12px;color:var(--text-muted);">Latest BRL</span>
+                       <span style="font-size:12px;color:var(--text-muted);">Latest GMA</span>
                        <strong class="mono" style="color:var(--success);">${fmtRp(rates.brlRateIdr)}</strong>
                      </div>
                      <div class="recessed" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
@@ -1752,11 +1762,11 @@ export function renderLedgerView(ctx) {
           ${
               methodTab === "TURKEY"
                   ? `<div class="recessed" style="padding:9px 12px;font-size:12px;color:var(--text-secondary);">
-                       <strong>Turkey Method Historic Log</strong> — 178 rows from <span class="mono">zwush store.xlsx</span> Inventory (May 26 – Jul 22, 2026 &middot; <span class="mono">zwush</span> &amp; <span class="mono">hsuwz</span>). Read-only historic archive; does not alter live Brazil cash or stock.
+                       <strong>Alpha Method Historic Log</strong> — 178 rows from <span class="mono">zwush store.xlsx</span> Inventory (May 26 – Jul 22, 2026 &middot; <span class="mono">zwush</span> &amp; <span class="mono">hsuwz</span>). Read-only historic archive; does not alter live Gamma cash or stock.
                      </div>`
                   : methodTab === "WINDOWS"
                   ? `<div class="recessed" style="padding:9px 12px;font-size:12px;color:var(--text-secondary);">
-                       <strong>Windows Bundle Historic Log</strong> — Nov 13 – Dec 11, 2026 (Direct Bank Card Rp: 49K/1,020 MC + 70K/1,720 MC = Rp 119.000 per 20-tok account = Rp 5.950/tok). Read-only historic record.
+                       <strong>Beta Method Historic Log</strong> — Nov 13 – Dec 11, 2026 (Direct Bank Card Rp: 49K/1,020 MC + 70K/1,720 MC = Rp 119.000 per 20-tok account = Rp 5.950/tok). Read-only historic record.
                      </div>`
                   : `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
                        <div style="width:min(240px,100%);">
@@ -1768,11 +1778,11 @@ export function renderLedgerView(ctx) {
                          })}
                        </div>
                        <div style="display:flex;align-items:center;gap:10px;">
-                         <span style="font-size:12.5px;font-weight:700;">Show TRY History</span>
+                         <span style="font-size:12.5px;font-weight:700;">Show ALP History</span>
                          ${renderCustomSwitch({
                              id: "switch-try-history",
                              checked: Boolean(state.ledgerShowTryHistory),
-                             label: "Show TRY History",
+                             label: "Show ALP History",
                          })}
                        </div>
                      </div>`
@@ -1803,7 +1813,7 @@ export function renderLedgerView(ctx) {
                 <tr>
                   <th>Date &amp; Activity</th>
                   <th class="num-right">Cash +/-</th>
-                  <th class="num-right">FX (BRL/TRY)</th>
+                  <th class="num-right">FX (GMA/ALP)</th>
                   <th class="num-right">Minecoins</th>
                   <th class="num-right">Tokens</th>
                   <th>Acct</th>
@@ -1886,16 +1896,16 @@ export function bindLedgerView(rootEl, ctx) {
 
     viewRoot.querySelector("#btn-seed-dec12-brazil")?.addEventListener("click", () => {
         openConfirmModal({
-            title: "Log Dec 12 Brazil Batch (zwushstore)?",
+            title: "Log Dec 12 Gamma Batch (zwushstore)?",
             message:
-                "Posts 5 verified Dec 12 entries to your ledger: 130 BRL (Rp 330.893), 2x 3,500 MC (R$ 49.99 each), 1x 320 MC (R$ 5.90), and 50 Gift Tokens (5,990 MC). Leaves R$ 24.12 & 1,330 MC remaining on zwushstore.",
+                "Posts 5 verified Dec 12 entries to your ledger: 130 GMA (Rp 330.893), 2x 3,500 MC (GMA 49.99 each), 1x 320 MC (GMA 5.90), and 50 Gift Tokens (5,990 MC). Leaves GMA 24.12 & 1,330 MC remaining on zwushstore.",
             confirmLabel: "Post 5 Entries",
             confirmTone: "btn-primary",
             onConfirm: async () => {
                 for (const entry of DEC12_BRAZIL_BATCH_ENTRIES) {
                     await apiPost("/api/admin/ledger", entry);
                 }
-                showToast("Logged Dec 12 Brazil batch (5 entries)", "success");
+                showToast("Logged Dec 12 Gamma batch (5 entries)", "success");
                 if (typeof ctx.refreshDashboardData === "function") {
                     await ctx.refreshDashboardData({ quiet: true });
                 } else {

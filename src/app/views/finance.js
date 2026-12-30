@@ -320,7 +320,7 @@ export function renderSalesPerformanceCard(ctx) {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <h3 style="margin:0;font-size:15.5px;font-weight:900;">Revenue vs Net Profit</h3>
               <button type="button" data-toggle-brazil-era class="btn btn-sm btn-pill ${brazilOnly ? "btn-primary" : "btn-secondary"}" style="min-height:26px;padding:2px 10px;font-size:11px;">
-                ${brazilOnly ? "Brazil Era Only · Show All" : "All Methods · Filter Brazil"}
+                ${brazilOnly ? "Gamma Only · Show All" : "All Methods · Filter Gamma"}
               </button>
             </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">${esc(perf.label)} &middot; Grouped comparison</div>
@@ -436,7 +436,7 @@ function renderTreasuryCards(state, summary) {
           </div>
           <div class="mono" style="font-size:24px;font-weight:900;letter-spacing:-0.02em;color:var(--warning);">${fmtRp(avTotal || globalInv.totalValueIdr)}</div>
           <div class="mono truncate" style="font-size:12px;color:var(--text-muted);">
-            ${fmtNum(globalInv.totalTokens)} tok${globalInv.totalCostumeTokens > 0 ? ` + ${fmtNum(globalInv.totalCostumeTokens)} cos` : ""} &middot; ${fmtNum(globalInv.totalMinecoins)} MC &middot; R$ ${esc(fmtRate(globalInv.totalBrl))}
+            ${fmtNum(globalInv.totalTokens)} tok${globalInv.totalCostumeTokens > 0 ? ` + ${fmtNum(globalInv.totalCostumeTokens)} cos` : ""} &middot; ${fmtNum(globalInv.totalMinecoins)} MC &middot; GMA ${esc(fmtRate(globalInv.totalBrl))}
           </div>
         </div>
       </div>
@@ -468,8 +468,8 @@ function renderEraBreakdownSection(summary) {
       <div class="surface" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
           <div>
-            <h3 style="margin:0;font-size:15px;font-weight:800;">Brazil Method (Current) &amp; Historic Procurement Methods</h3>
-            <div style="font-size:12px;color:var(--text-muted);">Brazil Method (BRL &middot; QRIS) is active &middot; Windows Bundle &amp; Turkey Method are historic records</div>
+            <h3 style="margin:0;font-size:15px;font-weight:800;">Gamma Method (Current) &amp; Historic Procurement Methods</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Gamma Method (GMA &middot; QRIS) is active &middot; Beta Method &amp; Alpha Method are historic records</div>
           </div>
           ${
               hasEraData && allTime
@@ -943,8 +943,8 @@ function renderWalletsSubTab(state, summary) {
           </div>
           <div class="grid-4">
             <div class="recessed" style="padding:12px 14px;">
-              <div style="font-size:11.5px;color:var(--text-muted);">Total BRL Active</div>
-              <div class="mono" style="font-size:17px;font-weight:900;color:var(--success);margin-top:2px;">R$ ${esc(fmtRate(globalInv.totalBrl))}</div>
+              <div style="font-size:11.5px;color:var(--text-muted);">Total GMA Active</div>
+              <div class="mono" style="font-size:17px;font-weight:900;color:var(--success);margin-top:2px;">GMA ${esc(fmtRate(globalInv.totalBrl))}</div>
               <div class="mono" style="font-size:11.5px;color:var(--text-muted);">${fmtRp(globalInv.brlIdr)}</div>
             </div>
             <div class="recessed" style="padding:12px 14px;">
@@ -970,7 +970,7 @@ function renderWalletsSubTab(state, summary) {
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <h3 style="margin:0;font-size:15px;font-weight:800;">Gift Account Wallets</h3>
               <div style="display:flex;gap:6px;">
-                <button type="button" data-open-quicklog="FX_DEPOSIT" class="btn btn-sm btn-secondary btn-pill">+ BRL</button>
+                <button type="button" data-open-quicklog="FX_DEPOSIT" class="btn btn-sm btn-secondary btn-pill">+ GMA</button>
                 <button type="button" data-open-quicklog="TOKEN_CONVERT" class="btn btn-sm btn-secondary btn-pill">+ Tokens</button>
                 <button type="button" data-nav-store-subtab="catalog" class="btn btn-sm btn-secondary btn-pill">Manage</button>
               </div>
@@ -988,13 +988,13 @@ function renderWalletsSubTab(state, summary) {
                                       ${statusBadge(w.status)}
                                     </div>
                                     <span class="mono" style="font-size:12px;color:var(--text-muted);">
-                                      TRY Hist: ${fmtNum(w.tryHist)}
+                                      ALP Hist: ${fmtNum(w.tryHist)}
                                     </span>
                                   </div>
                                   <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
                                     <div class="recessed" style="padding:10px 12px;">
-                                      <div style="font-size:11.5px;color:var(--text-muted);">BRL Active</div>
-                                      <div class="mono" style="font-size:15px;font-weight:800;color:var(--success);margin-top:2px;">R$ ${esc(fmtRate(w.brl))}</div>
+                                      <div style="font-size:11.5px;color:var(--text-muted);">GMA Active</div>
+                                      <div class="mono" style="font-size:15px;font-weight:800;color:var(--success);margin-top:2px;">GMA ${esc(fmtRate(w.brl))}</div>
                                     </div>
                                     <div class="recessed" style="padding:10px 12px;">
                                       <div style="font-size:11.5px;color:var(--text-muted);">Minecoins</div>
@@ -1035,11 +1035,11 @@ function renderWalletsSubTab(state, summary) {
                 <strong class="mono" style="color:var(--accent-text);">${fmtRp(avCostumeIdr)}</strong>
               </div>
               <div class="recessed" style="padding:11px 14px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                <span>BRL Active <span class="mono" style="color:var(--text-muted);">(R$ ${esc(fmtRate(av.brlCount))} &times; Rp ${esc(fmtRate(wr.brlRateIdr))})</span></span>
+                <span>GMA Active <span class="mono" style="color:var(--text-muted);">(GMA ${esc(fmtRate(av.brlCount))} &times; Rp ${esc(fmtRate(wr.brlRateIdr))})</span></span>
                 <strong class="mono" style="color:var(--success);">${fmtRp(av.brlIdr)}</strong>
               </div>
               <div class="recessed" style="padding:11px 14px;display:flex;justify-content:space-between;color:var(--text-muted);">
-                <span>TRY Rate (Archived History)</span>
+                <span>ALP Rate (Archived History)</span>
                 <strong class="mono">${wr.tryRateIdr !== null && wr.tryRateIdr !== undefined ? `Rp ${esc(fmtRate(wr.tryRateIdr))}` : "Archived"}</strong>
               </div>
             </div>

@@ -127,22 +127,51 @@ export const CURRENT_BRAZIL_RATES = Object.freeze({
 export const ERA2_START_MS = Date.parse("2026-11-13T00:00:00+07:00");
 export const ERA3_START_MS = Date.parse("2026-12-12T00:00:00+07:00");
 
+/**
+ * Maps internal FX currency codes ("BRL", "TRY") to discreet dashboard codenames ("GMA", "ALP").
+ * Backend API payloads continue using the original DB codes ("BRL" / "TRY") transparently.
+ */
+export function formatFxCode(rawCode) {
+    const up = String(rawCode || "").trim().toUpperCase();
+    if (up === "BRL") return "GMA";
+    if (up === "TRY") return "ALP";
+    return up;
+}
+
+/**
+ * Masks any raw regional method or currency names in ledger/historic descriptions for dashboard display
+ * (Turkey -> Alpha, Windows Bundle -> Beta Method, Brazil -> Gamma, TRY -> ALP, BRL / R$ -> GMA).
+ */
+export function maskSourcingText(text) {
+    const raw = String(text ?? "");
+    if (!raw) return "";
+    return raw
+        .replace(/Windows\s+Bundle/gi, "Beta Method")
+        .replace(/Turkey\s+Method/gi, "Alpha Method")
+        .replace(/Brazil\s+Method/gi, "Gamma Method")
+        .replace(/\bBrazil\b/gi, "Gamma")
+        .replace(/\bTurkey\b/gi, "Alpha")
+        .replace(/\bR\$\s*/g, "GMA ")
+        .replace(/\bBRL\b/g, "GMA")
+        .replace(/\bTRY\b/g, "ALP");
+}
+
 export const ERA_DEFS = Object.freeze({
     ERA1: Object.freeze({
         id: "ERA1",
-        shortLabel: "Turkey Method",
-        label: "Turkey Method (Bank Rp → TRY → MC → Tok)",
+        shortLabel: "Alpha Method",
+        label: "Alpha Method (Bank Rp → ALP → MC → Tok)",
         periodLabel: "May 26 – Nov 12, 2026",
         badgeCls: "badge-muted",
         archived: true,
         paymentNote: "Historic Record",
         unitTokenCostIdr: ERA1_TURKEY_TOKEN_RATE_IDR,
-        costRule: "Bank (Rp) → TRY → MC → Tokens · 93 Excel exact + Rp 1.773/tok",
+        costRule: "Bank (Rp) → ALP → MC → Tokens · 93 Excel exact + Rp 1.773/tok",
     }),
     ERA2: Object.freeze({
         id: "ERA2",
-        shortLabel: "Windows Bundle",
-        label: "Windows Bundle (Bank Card Rp Direct)",
+        shortLabel: "Beta Method",
+        label: "Beta Method (Bank Card Rp Direct)",
         periodLabel: "Nov 13 – Dec 11, 2026",
         badgeCls: "badge-muted",
         archived: true,
@@ -152,20 +181,20 @@ export const ERA_DEFS = Object.freeze({
     }),
     ERA3: Object.freeze({
         id: "ERA3",
-        shortLabel: "Brazil Method",
-        label: "Brazil Method (Bank Rp → BRL → MC → Tok)",
+        shortLabel: "Gamma Method",
+        label: "Gamma Method (Bank Rp → GMA → MC → Tok)",
         periodLabel: "Dec 12, 2026 – Present",
         badgeCls: "badge-success",
         archived: false,
         paymentNote: "Current Active Method · QRIS Only",
         unitTokenCostIdr: ERA3_BRAZIL_TOKEN_RATE_IDR,
-        costRule: "Bank (Rp) → BRL → MC → Tokens · 130 BRL = Rp 330.893 (Rp 4.411/tok)",
+        costRule: "Bank (Rp) → GMA → MC → Tokens · 130 GMA = Rp 330.893 (Rp 4.411/tok)",
     }),
 });
 
 /**
  * Verified read-only summary from zwush store.xlsx `Inventory` tab (178 rows, May 26 – Jul 22, 2026).
- * Preserved strictly as Era 1 historical archive reference.
+ * Preserved strictly as Alpha historical archive reference.
  */
 export const EXCEL_INVENTORY_ARCHIVE = Object.freeze({
     rowsCount: 178,
@@ -186,14 +215,14 @@ export const DEFAULT_TOKEN_PRICING = Object.freeze({
 });
 
 /**
- * Exact Dec 12, 2026 Brazil restock batch for explicit 1-click user logging into LedgerEntry.
+ * Exact Dec 12, 2026 Gamma restock batch for explicit 1-click user logging into LedgerEntry.
  * Never auto-submitted; user must confirm in Ledger view.
  */
 export const DEC12_BRAZIL_BATCH_ENTRIES = Object.freeze([
     Object.freeze({
         occurredAt: "2026-12-12T03:00:00.000Z",
         type: "FX_DEPOSIT",
-        description: "DEPOSIT BRL (130 BRL @ Rp 2.545,33/BRL)",
+        description: "DEPOSIT GMA (130 GMA @ Rp 2.545,33/GMA)",
         accountName: "zwushstore",
         paymentChannel: "BANK",
         fxCurrency: "BRL",
@@ -203,7 +232,7 @@ export const DEC12_BRAZIL_BATCH_ENTRIES = Object.freeze([
     Object.freeze({
         occurredAt: "2026-12-12T03:05:00.000Z",
         type: "MINECOIN_BUY",
-        description: "Buy 3,500 Minecoins (Brazil #1 · R$ 49.99)",
+        description: "Buy 3,500 Minecoins (Gamma #1 · GMA 49.99)",
         accountName: "zwushstore",
         minecoinsIn: 3500,
         cashOut: 0,
@@ -213,7 +242,7 @@ export const DEC12_BRAZIL_BATCH_ENTRIES = Object.freeze([
     Object.freeze({
         occurredAt: "2026-12-12T03:10:00.000Z",
         type: "MINECOIN_BUY",
-        description: "Buy 3,500 Minecoins (Brazil #2 · R$ 49.99)",
+        description: "Buy 3,500 Minecoins (Gamma #2 · GMA 49.99)",
         accountName: "zwushstore",
         minecoinsIn: 3500,
         cashOut: 0,
@@ -223,7 +252,7 @@ export const DEC12_BRAZIL_BATCH_ENTRIES = Object.freeze([
     Object.freeze({
         occurredAt: "2026-12-12T03:15:00.000Z",
         type: "MINECOIN_BUY",
-        description: "Buy 320 Minecoins (Brazil · R$ 5.90)",
+        description: "Buy 320 Minecoins (Gamma · GMA 5.90)",
         accountName: "zwushstore",
         minecoinsIn: 320,
         cashOut: 0,
@@ -452,7 +481,7 @@ export function computeOrderCost(order, liveBrazilTokenRateIdr = null) {
 
     let cogsIdr = 0;
     let source = "era3_brazil";
-    let sourceLabel = "Era 3 Brazil";
+    let sourceLabel = "Gamma Method";
 
     if (Object.prototype.hasOwnProperty.call(EXCEL_HIVE_COSTS, id)) {
         cogsIdr = EXCEL_HIVE_COSTS[id];
@@ -461,7 +490,7 @@ export function computeOrderCost(order, liveBrazilTokenRateIdr = null) {
     } else if (era.id === "ERA1") {
         cogsIdr = Math.round(tokens * ERA1_TURKEY_TOKEN_RATE_IDR);
         source = "era1_turkey";
-        sourceLabel = "Era 1 TRY rate";
+        sourceLabel = "Alpha ALP rate";
     } else if (era.id === "ERA2") {
         cogsIdr = Math.round(tokens * ERA2_BUNDLE_TOKEN_RATE_IDR);
         source = "era2_bundle";
@@ -580,7 +609,7 @@ function filterOrdersByRange(successOrders, range, nowMs) {
 
 function buildRangeLabel(range, nowMs, brazilEraOnly = false) {
     const p = toWibParts(nowMs);
-    const scope = brazilEraOnly ? "Brazil Method Only (Dec 12+)" : "All Time (All Methods)";
+    const scope = brazilEraOnly ? "Gamma Method Only (Dec 12+)" : "All Time (All Methods)";
     if (range === "day") return `Today (${p.ymd})`;
     if (range === "week") return "Last 7 Days";
     if (range === "month") return `Month (${p.ym})`;
@@ -589,7 +618,7 @@ function buildRangeLabel(range, nowMs, brazilEraOnly = false) {
 }
 
 /**
- * Aggregates global combined inventory across all active GiftAccounts (BRL, Minecoins, Gift Tokens, Costume Tokens, and total IDR value).
+ * Aggregates global combined inventory across all active GiftAccounts (GMA, Minecoins, Gift Tokens, Costume Tokens, and total IDR value).
  */
 export function computeGlobalInventory(summary, accounts = [], ledgerEntries = []) {
     const wallets = Array.isArray(summary?.accountWallets) ? summary.accountWallets : [];
@@ -646,7 +675,7 @@ export function computeGlobalInventory(summary, accounts = [], ledgerEntries = [
 }
 
 /**
- * Builds historic Windows Bundle (Nov 13 – Dec 11) ledger entries derived from fulfilled orders
+ * Builds historic Beta Method (Nov 13 – Dec 11) ledger entries derived from fulfilled orders
  * (Bank Card Rp direct: 49K/1,020 MC + 70K/1,720 MC = Rp 119.000 per 20-token account = Rp 5.950/tok).
  */
 export function buildWindowsBundleLedgerRows(orders = []) {
@@ -666,7 +695,7 @@ export function buildWindowsBundleLedgerRows(orders = []) {
             description: `${o.itemName || "Hive Gift"} (${tok} tok · COGS Rp ${cogs.toLocaleString("id-ID")})`,
             orderId: o.id,
             recipient: o.gamertag || null,
-            accountName: o.fulfilledAccountGamertag || "Win Bundle Acct",
+            accountName: o.fulfilledAccountGamertag || "Beta Acct",
             paymentChannel: "QRIS",
             cashIn: Math.max(0, Math.round(Number(o.totalNominal) || 0)),
             cashOut: cogs,
@@ -685,10 +714,10 @@ export function buildWindowsBundleLedgerRows(orders = []) {
             id: "win-summary-bundles",
             occurredAt: "2026-11-13T03:00:00.000Z",
             type: "MINECOIN_BUY",
-            description: `Windows Bundle Restocks (~${estAccounts} accounts × Rp 119.000: 49K/1,020 MC + 70K/1,720 MC -> max 20 tok/acct)`,
+            description: `Beta Method Restocks (~${estAccounts} accounts × Rp 119.000: 49K/1,020 MC + 70K/1,720 MC -> max 20 tok/acct)`,
             orderId: null,
             recipient: null,
-            accountName: `${estAccounts} Win Accounts`,
+            accountName: `${estAccounts} Beta Accounts`,
             paymentChannel: "BANK",
             cashIn: 0,
             cashOut: estAccounts * 119000,

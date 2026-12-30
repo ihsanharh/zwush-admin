@@ -179,16 +179,17 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
                 txPagination: { page: 1, limit: 25, total: 0, totalPages: 1 },
             },
         });
-        expect(finHtml).toContain("Brazil Method (Current)");
-        expect(finHtml).toContain("Turkey Method");
-        expect(finHtml).toContain("Windows Bundle");
-        expect(finHtml).toContain("Brazil Method");
+        expect(finHtml).toContain("Gamma Method (Current)");
+        expect(finHtml).toContain("Alpha Method");
+        expect(finHtml).toContain("Beta Method");
+        expect(finHtml).toContain("Gamma Method");
+        expect(finHtml).not.toMatch(/\b(Brazil|Turkey|Windows Bundle|BRL|TRY)\b|R\$/);
         expect(finHtml).toContain("Excel Inventory Archive");
         expect(finHtml).toContain("1.828.359");
         expect(EXCEL_INVENTORY_ARCHIVE.closingCashIdr).toBe(1828359);
     });
 
-    it("aggregates global combined inventory across all active accounts and renders Turkey (178) & Windows Bundle historic ledger tabs", () => {
+    it("aggregates global combined inventory across all active accounts and renders Alpha (178) & Beta historic ledger tabs", () => {
         expect(TURKEY_INVENTORY_LEDGER.length).toBe(178);
 
         const inv = computeGlobalInventory(
@@ -230,9 +231,11 @@ describe("3-Era Historical Cost Basis (src/app/eraCost.js)", () => {
             },
         });
         expect(turkeyHtml).toContain("Global Combined Inventory");
-        expect(turkeyHtml).toContain("Turkey Method Excel (178)");
-        expect(turkeyHtml).toContain("Turkey Method Historic Log");
-        expect(turkeyHtml).toContain("DEPOSIT TRY");
+        expect(turkeyHtml).toContain("Alpha Method Excel (178)");
+        expect(turkeyHtml).toContain("Alpha Method Historic Log");
+        expect(turkeyHtml).toContain("DEPOSIT ALP");
+        expect(turkeyHtml).not.toContain("DEPOSIT TRY");
+        expect(turkeyHtml).not.toMatch(/Turkey Method|Windows Bundle|Brazil Method|\b(BRL|TRY)\b|R\$/);
         expect(turkeyHtml).not.toMatch(/<select\b/i);
     });
 
@@ -351,7 +354,8 @@ describe("Orders full-history loader & pagination (src/app/views/orders.js)", ()
         expect(html).toContain("Page 1/7");
         expect(html).toContain('data-page-action="orders-page"');
         expect(html).toContain('data-page="7"');
-        expect(html).toContain("Brazil Method");
+        expect(html).toContain("Gamma Method");
+        expect(html).not.toContain("Brazil Method");
         expect(html).toContain("Mark as Prive");
         expect(html).toContain("COGS");
         expect(classifyOrderEra(manyOrders[0]).id).toBe("ERA3");

@@ -376,7 +376,7 @@ describe("Finance & Treasury view (src/app/views/finance.js)", () => {
         // Sub-tab 3: Embedded Cash Ledger
         const ledgerHtml = renderFinanceView({ state: makeState({ financeSubTab: "ledger" }) });
         expect(ledgerHtml).toContain('data-zw-select="ledger-account"');
-        expect(ledgerHtml).toContain("Show TRY History");
+        expect(ledgerHtml).toContain("Show ALP History");
 
         // Sub-tab 4: Price & Prive Calculators
         const calcHtml = renderFinanceView({ state: makeState({ financeSubTab: "calc" }) });
@@ -428,7 +428,7 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
         const html = renderLedgerView({ state: makeState() });
         expect(html).toContain('data-zw-select="ledger-account"');
         expect(html).toContain("VaultBotDyn77");
-        expect(html).toContain("Show TRY History");
+        expect(html).toContain("Show ALP History");
         expect(html).toContain('role="switch"');
         expect(html).toContain("Banned / Write-Off");
         expect(html).toContain('data-pill-val="TOKEN_WRITE_OFF"');
@@ -456,7 +456,7 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
 
         expect(QUICK_LOG_MODES.map((m: any) => m.label)).toEqual([
             "Coin Sale",
-            "BRL Deposit",
+            "GMA Deposit",
             "Buy Minecoins",
             "Buy Tokens",
             "Giveaway",
@@ -470,8 +470,8 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
             "49K / 1,020 MC",
             "70K / 1,720 MC",
             "40K / 320 MC",
-            "BRL 3,500 MC (R$ 49.99)",
-            "BRL 320 MC (R$ 5.90)",
+            "GMA 3,500 MC (GMA 49.99)",
+            "GMA 320 MC (GMA 5.90)",
         ]);
 
         expect(TOKEN_PRESETS.map((p: any) => p.label)).toEqual([
@@ -516,8 +516,8 @@ describe("Inventory & Cash Ledger view & Quick Log (src/app/views/ledger.js)", (
             expect(mcModalHtml).toContain("49K / 1,020 MC");
             expect(mcModalHtml).toContain("70K / 1,720 MC");
             expect(mcModalHtml).toContain("40K / 320 MC");
-            expect(mcModalHtml).toContain("BRL 3,500 MC (R$ 49.99)");
-            expect(mcModalHtml).toContain("BRL 320 MC (R$ 5.90)");
+            expect(mcModalHtml).toContain("GMA 3,500 MC (GMA 49.99)");
+            expect(mcModalHtml).toContain("GMA 320 MC (GMA 5.90)");
         }
 
         const coinPayload = buildQuickLogPayload("COIN_SALE", {
