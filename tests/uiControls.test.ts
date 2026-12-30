@@ -308,6 +308,15 @@ describe("zwush-admin custom UI component renderers", () => {
                 openCheckout: true,
             })
         ).toBe("https://zwush.store/?voucher=VIP_20");
+        expect(buildStorefrontShareUrl({ targetMode: "EVENT_SALE" })).toBe(
+            "https://zwush.store/?event=sale"
+        );
+        expect(
+            buildStorefrontShareUrl({
+                targetMode: "EVENT_SALE",
+                voucherCode: "hemat10",
+            })
+        ).toBe("https://zwush.store/?event=sale&voucher=HEMAT10");
     });
 
     it("renders PIN lock view with centered dot indicator, symmetrical keypad, SVG backspace, and hidden error slot", async () => {

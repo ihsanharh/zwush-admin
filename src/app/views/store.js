@@ -29,6 +29,7 @@ export const STOREFRONT_BASE_URL = "https://zwush.store";
 
 const LINK_GEN_MODES = [
     { value: "ITEM", label: "Item Glow" },
+    { value: "EVENT_SALE", label: "Event Diskon" },
     { value: "BANNER", label: "Promo Banner" },
     { value: "CATEGORY", label: "Category / Search" },
     { value: "VOUCHER_ONLY", label: "Voucher Only" },
@@ -64,6 +65,8 @@ export function buildStorefrontShareUrl(config = {}, baseUrl = STOREFRONT_BASE_U
         if (itemName) {
             params.set("item", itemName);
         }
+    } else if (mode === "EVENT_SALE") {
+        params.set("event", "sale");
     } else if (mode === "BANNER") {
         const bannerVal = String(config?.bannerId || "1").trim() || "1";
         params.set("banner", bannerVal);
@@ -726,6 +729,15 @@ function renderLinkGeneratorCard(state) {
             <span>Target Item Query (?item=)</span>
             <input id="lg-item-input" type="text" class="field-input" value="${esc(lg.itemName || "")}" placeholder="Exact item name, #01, or slug (e.g. Hive+ Rank)" />
           </label>
+        `;
+    } else if (mode === "EVENT_SALE") {
+        const activeSale = state.hiveSale && state.hiveSale.active ? state.hiveSale : null;
+        modeFieldsHtml = `
+          <div class="recessed" style="padding:10px 12px;font-size:12px;color:var(--text-secondary);line-height:1.5;">
+            Langsung arahkan pengunjung ke <strong>Etalase Diskon Event (Double Discount)</strong> di <strong>zwush.store</strong> dengan efek spotlight glow${
+                activeSale?.name ? ` (Event aktif: <strong>${esc(activeSale.name)}</strong>)` : ""
+            }. Jika event diskon sedang tidak aktif, otomatis diarahkan ke katalog. Bisa digabung dengan kode voucher global di bawah.
+          </div>
         `;
     } else if (mode === "BANNER") {
         modeFieldsHtml = `
@@ -2198,13 +2210,28 @@ function openBannerModal(existingBanner, ctx) {
         { value: "EVENT_SALE", label: "Scroll ke Etalase Diskon Event" },
         { value: "ITEM", label: "Open Store Item" },
         { value: "CATEGORY", label: "Filter Category" },
-        { value: "VOUCHER", label: "Apply Voucher" },
+        { value: "VOUCHER", label: "Apply Voucher Globally" },
         { value: "URL", label: "External HTTPS URL" },
     ];
     const catalogOpts = (ctx.state.catalogItems || []).map((it) => ({
         value: it.name,
         label: `${it.name} (${it.tokenCost} tok)`,
     }));
+    const voucherOpts = [...(ctx.state.vouchers || [])]
+        .sort((a, b) => Number(Boolean(b?.active)) - Number(Boolean(a?.active)))
+        .map((v) => {
+            const valLabel = v.discountType === "PERCENT" ? `${v.discountValue}%` : fmtRp(v.discountValue);
+            return {
+                value: v.code,
+                label: `${v.code} (${valLabel})${v.active ? "" : " · INACTIVE"}`,
+            };
+        });
+    const actionPlaceholder =
+        actionType === "EVENT_SALE"
+            ? "Otomatis scroll ke Etalase Diskon Event"
+            : actionType === "VOUCHER"
+            ? "Kode voucher global (misal: ZWUSH10)"
+            : "Item name / URL / voucher";
 
     const html = `
       <form id="banner-modal-form" style="display:flex;flex-direction:column;gap:12px;">
@@ -2230,7 +2257,7 @@ function openBannerModal(existingBanner, ctx) {
           </label>
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
             <span>CTA Label</span>
-            <input id="b-cta" type="text" class="field-input" maxlength="50" value="${esc(existingBanner?.ctaLabel || "")}" placeholder="Lihat Item Promo" />
+            <input id="b-cta" type="text" class="field-input" maxlength="50" value="${esc(existingBanner?.ctaLabel || "")}" placeholder="${actionType === "VOUCHER" ? "Aktifkan Voucher" : "Lihat Item Promo"}" />
           </label>
           <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;">
             <span>Sort Order</span>
@@ -2245,7 +2272,7 @@ function openBannerModal(existingBanner, ctx) {
           </div>
           <div style="display:flex;flex-direction:column;gap:4px;">
             <span style="font-size:12px;font-weight:700;">Action Target</span>
-            <input id="b-action-val" type="text" class="field-input" maxlength="300" value="${esc(existingBanner?.actionValue || "")}" placeholder="${actionType === "EVENT_SALE" ? "Otomatis scroll ke Etalase Diskon Event" : "Item name / URL / voucher"}" ${actionType === "EVENT_SALE" || actionType === "NONE" ? "disabled" : ""} />
+            <input id="b-action-val" type="text" class="field-input" maxlength="300" value="${esc(existingBanner?.actionValue || "")}" placeholder="${actionPlaceholder}" ${actionType === "EVENT_SALE" || actionType === "NONE" ? "disabled" : ""} />
             ${
                 catalogOpts.length > 0
                     ? `<div id="b-item-picker-wrap" style="display:${actionType === "ITEM" ? "block" : "none"};margin-top:4px;">
@@ -2255,6 +2282,19 @@ function openBannerModal(existingBanner, ctx) {
                              value: existingBanner?.actionValue || catalogOpts[0]?.value,
                              action: "pick-banner-item",
                              placeholder: "Pick catalog item...",
+                         })}
+                       </div>`
+                    : ""
+            }
+            ${
+                voucherOpts.length > 0
+                    ? `<div id="b-voucher-picker-wrap" style="display:${actionType === "VOUCHER" ? "block" : "none"};margin-top:4px;">
+                         ${renderCustomSelect({
+                             id: "b-voucher-picker",
+                             options: voucherOpts,
+                             value: sanitizeVoucherCode(existingBanner?.actionValue) || voucherOpts[0]?.value,
+                             action: "pick-banner-voucher",
+                             placeholder: "Pick global voucher...",
                          })}
                        </div>`
                     : ""
@@ -2296,6 +2336,8 @@ function openBannerModal(existingBanner, ctx) {
 
     openModal(html, (panel) => {
         const itemPickerWrap = panel.querySelector("#b-item-picker-wrap");
+        const voucherPickerWrap = panel.querySelector("#b-voucher-picker-wrap");
+        const ctaInput = panel.querySelector("#b-cta");
         const actionValInput = panel.querySelector("#b-action-val");
         const uploadBox = panel.querySelector("#b-img-upload-box");
         const urlBox = panel.querySelector("#b-img-url-box");
@@ -2306,17 +2348,31 @@ function openBannerModal(existingBanner, ctx) {
                 if (itemPickerWrap) {
                     itemPickerWrap.style.display = actionType === "ITEM" ? "block" : "none";
                 }
+                if (voucherPickerWrap) {
+                    voucherPickerWrap.style.display = actionType === "VOUCHER" ? "block" : "none";
+                }
+                if (ctaInput) {
+                    ctaInput.placeholder = actionType === "VOUCHER" ? "Aktifkan Voucher" : "Lihat Item Promo";
+                }
                 if (actionValInput) {
                     const noTargetNeeded = actionType === "NONE" || actionType === "EVENT_SALE";
                     actionValInput.disabled = noTargetNeeded;
                     actionValInput.placeholder =
                         actionType === "EVENT_SALE"
                             ? "Otomatis scroll ke Etalase Diskon Event"
+                            : actionType === "VOUCHER"
+                            ? "Kode voucher global (misal: ZWUSH10)"
                             : "Item name / URL / voucher";
-                    if (noTargetNeeded) actionValInput.value = "";
+                    if (noTargetNeeded) {
+                        actionValInput.value = "";
+                    } else if (actionType === "VOUCHER" && !actionValInput.value.trim() && voucherOpts[0]?.value) {
+                        actionValInput.value = voucherOpts[0].value;
+                    }
                 }
             } else if (act === "pick-banner-item" && actionValInput) {
                 actionValInput.value = val;
+            } else if (act === "pick-banner-voucher" && actionValInput) {
+                actionValInput.value = sanitizeVoucherCode(val);
             }
         });
 
@@ -2349,13 +2405,20 @@ function openBannerModal(existingBanner, ctx) {
 
         panel.querySelector("#banner-modal-form")?.addEventListener("submit", async (e) => {
             e.preventDefault();
+            const rawActionVal = actionValInput.value.trim();
+            const cleanActionVal =
+                actionType === "NONE" || actionType === "EVENT_SALE"
+                    ? null
+                    : actionType === "VOUCHER"
+                    ? sanitizeVoucherCode(rawActionVal) || null
+                    : rawActionVal || null;
             const payload = {
                 title: panel.querySelector("#b-title").value.trim(),
                 subtitle: panel.querySelector("#b-subtitle").value.trim() || null,
                 badge: panel.querySelector("#b-badge").value.trim() || null,
                 ctaLabel: panel.querySelector("#b-cta").value.trim() || null,
                 actionType,
-                actionValue: actionType === "NONE" || actionType === "EVENT_SALE" ? null : actionValInput.value.trim() || null,
+                actionValue: cleanActionVal,
                 sortOrder: Number(panel.querySelector("#b-sort").value) || 0,
                 enabled,
             };
